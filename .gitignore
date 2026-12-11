@@ -1,0 +1,29 @@
+# Standalone pillar repos (tracked in their own .git repos)
+/agent-bus/
+/agent-harness/
+/agent-memory/
+/agent-sandbox/
+
+# Runtime & local state
+agents/var/
+agents/*/var/
+agents/*/guardrails.local.toml
+*.local.toml
+.worktrees/
+var/
+
+# Secrets
+.env
+*.env
+*.pem
+*.key
+
+# Python / OS noise
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+.DS_Store
+*.swp
