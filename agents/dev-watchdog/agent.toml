@@ -1,0 +1,32 @@
+[agent]
+id = "dev-watchdog"
+name = "Mesh Dev Watchdog"
+role = "0-token repo health and stale-reference detector"
+model_tier = "none"
+tags = ["stage-1.5", "watchdog"]
+
+[instructions]
+playbook = "agents/dev-watchdog/PLAYBOOK.md"
+context_files = ["CONSTITUTION.md"]
+
+[sandbox]
+policy = "none"
+
+[loop]
+tick_command = ["python3", "scripts/dev_watchdog.py"]
+timeout_seconds = 60
+signal_mode = "nonempty_json"
+signal_exit_codes = [10]
+on_signal = "dispatch"
+dispatch_to = "role:mesh.dev.executor"
+
+[bus]
+node_id = "workstation"
+capabilities = ["mesh.dev.watchdog"]
+emits_allowed = ["role:mesh.dev.executor", "topic:mesh.health"]
+
+[resources]
+workspace_strategy = "none"
+
+[budget]
+max_runs_per_day = 24
