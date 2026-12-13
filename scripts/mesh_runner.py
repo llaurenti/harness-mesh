@@ -39,12 +39,18 @@ def parse_duration_seconds(raw: str) -> int:
 
 
 def check_agy_preflight(agy_bin: str, model: str, min_quota: float) -> None:
-    if sh([agy_bin, "login", "--status"], timeout=60).returncode != 0:
-        raise RuntimeError("agy is not logged in (agy login --status failed)")
     proc = sh([agy_bin, "usage", "--json"], timeout=60)
+    if proc.returncode != 0:
+        raise RuntimeError(f"agy usage preflight failed (exit {proc.returncode}): {(proc.stderr or proc.stdout).strip()[-200:]}")
     try:
-        groups = json.loads(proc.stdout)["command"]["data"]["groups"]
-    except (json.JSONDecodeError, KeyError, TypeError) as exc:
+        payload = json.loads(proc.stdout)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"cannot parse agy usage output: {type(exc).__name__}") from exc
+    if payload.get("status") != "SUCCESS":
+        raise RuntimeError(f"agy usage status={payload.get('status')!r}")
+    try:
+        groups = payload["command"]["data"]["groups"]
+    except (KeyError, TypeError) as exc:
         raise RuntimeError(f"cannot parse agy usage output: {type(exc).__name__}") from exc
     wanted = "Claude and GPT models" if model.lower().startswith("claude-") else "Gemini Models"
     group = next((g for g in groups if g.get("name") == wanted), None)

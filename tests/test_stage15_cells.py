@@ -29,9 +29,9 @@ import json, os, pathlib, sys
 
 cfg = json.loads(os.environ.get("FAKE_AGY", "{}"))
 argv = sys.argv[1:]
-if argv[:2] == ["login", "--status"]:
-    sys.exit(0 if cfg.get("login_ok", True) else 1)
 if argv[:1] == ["usage"]:
+    if not cfg.get("usage_ok", True):
+        sys.exit(1)
     frac = cfg.get("fraction", 0.9)
     names = ("Gemini Models", "Claude and GPT models")
     groups = [{"name": n, "buckets": [{"id": n, "remaining_fraction": frac}]} for n in names]
@@ -192,20 +192,21 @@ class TestManifestsAndWatchdog(MeshCase):
             self.assertTrue(all(d.startswith(("role:mesh.", "role:human.", "topic:mesh.")) for d in spec["bus_emits_allowed"]))
 
     def test_s2_watchdog_flags_stale_paths_and_stays_quiet_when_clean(self) -> None:
-        proc = subprocess.run([sys.executable, str(WATCHDOG), "--root", str(REPO)], capture_output=True, text=True, check=False)
+        clean = subprocess.run([sys.executable, str(WATCHDOG), "--root", str(self.ws)], capture_output=True, text=True, check=False)
+        self.assertEqual(json.loads(clean.stdout), {"target": "agent-harness", "signals": [], "errors": []})
+        write_pillar(self.pillar, stale=True)
+        proc = subprocess.run([sys.executable, str(WATCHDOG), "--root", str(self.ws)], capture_output=True, text=True, check=False)
         report = json.loads(proc.stdout)
         self.assertEqual(report["errors"], [])
         stale = [s for s in report["signals"] if s["kind"] == "stale_modules_path"]
         self.assertGreaterEqual(len(stale), 1)
         self.assertTrue(all(s["file"].startswith("src/") for s in stale))
-        clean = subprocess.run([sys.executable, str(WATCHDOG), "--root", str(self.ws)], capture_output=True, text=True, check=False)
-        self.assertEqual(json.loads(clean.stdout), {"target": "agent-harness", "signals": [], "errors": []})
 
 
 class TestPreflight(MeshCase):
-    def test_s3_failed_login_or_low_quota_exits_without_claiming(self) -> None:
+    def test_s3_failed_preflight_or_low_quota_exits_without_claiming(self) -> None:
         self.publish("role:mesh.dev.planner")
-        for cfg in ({"login_ok": False}, {"fraction": 0.10}):
+        for cfg in ({"usage_ok": False}, {"fraction": 0.10}):
             with self.subTest(cfg=cfg):
                 code, out = self.runner("dev-planner", **cfg)
                 self.assertEqual((code, out["status"]), (2, "ERROR"))

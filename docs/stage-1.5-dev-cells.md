@@ -35,7 +35,7 @@ verifier --task(failure details)--> executor        (bounded by ttl_hops)
 
 ## 3. Invariants
 
-1. **Quota preflight.** Before claiming, the runner requires `agy login --status` to succeed and every bucket of the model's group in `agy usage --json` to have `remaining_fraction >= 0.15`; otherwise it exits 2 without claiming.
+1. **Quota preflight.** Before claiming, the runner requires `agy usage --json` to exit 0 with `status == "SUCCESS"` and every bucket of the model's group to have `remaining_fraction >= 0.15`; otherwise it exits 2 without claiming.
 2. **Outer-runner ownership.** `claim` -> heartbeat thread (`turn-check` every third of the claim lease) -> `agy -p ... --disable-slash-commands --output-format json --print-timeout 10m` -> `emit`. Any failure after the claim runs `fail-claim`, so no claim or lease leaks.
 3. **Strict result parsing.** Success requires exit 0, valid JSON, `status == "SUCCESS"`, and no `finished_reason` or `error` (agy exits 0 even when tools were denied).
 4. **Read-only cells.** Planner and critic run in the workspace root; the runner snapshots `git status` and `git diff` before and after and fails closed if they differ.
@@ -58,7 +58,7 @@ All in [../tests/test_stage15_cells.py](../tests/test_stage15_cells.py); `agy` i
 |---|---|
 | S1 | All five manifests load under the strict registry with the agreed roles, models, and Constitution mount. |
 | S2 | The watchdog reports the stale-path signals on a dirty target and none on a clean one. |
-| S3 | A failed login or low quota exits 2 and leaves the task unclaimed. |
+| S3 | A failed `agy usage --json` preflight or low quota exits 2 and leaves the task unclaimed. |
 | S4 | Planner emits a hash-verified artifact with token telemetry; a tampered URI or a mutated tree fails closed and requeues. |
 | S5 | Executor commits on a `mesh/*` branch, leaves the primary tree untouched, leaks no leases; an agy error requeues and leaks nothing. |
 | S6 | Verifier sends clean work to the human and failing work back to the executor. |
