@@ -14,6 +14,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -125,6 +126,40 @@ class Harness:
         return json.loads(proc.stdout)
 
 
+def extract_thinking_details(conversation_id: str, brain_root: Path | None = None) -> tuple[list[dict[str, Any]], int]:
+    """Collect per-step thinking blocks from an agy conversation transcript."""
+    if not conversation_id:
+        return [], 0
+    base = brain_root or Path(os.environ.get("AGY_BRAIN_DIR") or (Path.home() / ".gemini" / "antigravity-cli" / "brain"))
+    transcript = base / conversation_id / ".system_generated" / "logs" / "transcript.jsonl"
+    if not transcript.is_file():
+        return [], 0
+    steps: list[dict[str, Any]] = []
+    total_chars = 0
+    for line in transcript.read_text(encoding="utf-8", errors="replace").splitlines():
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if row.get("type") != "PLANNER_RESPONSE" or not row.get("thinking"):
+            continue
+        thinking_text = str(row["thinking"])
+        total_chars += len(thinking_text)
+        steps.append({
+            "step_index": row.get("step_index"),
+            "created_at": row.get("created_at", ""),
+            "model": row.get("model", ""),
+            "input_tokens": int(row.get("input_tokens") or 0),
+            "output_tokens": int(row.get("output_tokens") or 0),
+            "cache_read_tokens": int(row.get("cache_read_tokens") or 0),
+            "tool_calls": [tc.get("name") for tc in (row.get("tool_calls") or []) if isinstance(tc, dict) and tc.get("name")],
+            "thinking": thinking_text,
+        })
+    return steps, total_chars
+
+
 def write_diagnostics(raw_path: Path, info: dict[str, Any], proc: subprocess.CompletedProcess[str]) -> None:
     try:
         parsed: Any = json.loads(proc.stdout)
@@ -137,7 +172,7 @@ def write_diagnostics(raw_path: Path, info: dict[str, Any], proc: subprocess.Com
     }, indent=2), encoding="utf-8")
 
 
-def run_agy(args: argparse.Namespace, hx: Harness, agent_id: str, claim_lease: int, cwd: Path, prompt: str, model: str, role: dict[str, Any], lost: threading.Event, raw_path: Path) -> dict[str, Any]:
+def run_agy(args: argparse.Namespace, hx: Harness, agent_id: str, claim_lease: int, cwd: Path, prompt: str, model: str, role: dict[str, Any], lost: threading.Event, raw_path: Path) -> tuple[dict[str, Any], int]:
     cmd = [args.agy_bin, "-p", prompt, "--model", model, "--mode", args.mode or role["mode"],
            "--output-format", "json", "--disable-slash-commands", "--print-timeout", args.timeout]
     if args.sandbox if args.sandbox is not None else role["sandbox"]:
@@ -147,6 +182,7 @@ def run_agy(args: argparse.Namespace, hx: Harness, agent_id: str, claim_lease: i
     sibling_bus = args.root / "agent-bus" / "bin" / "agent-bus"
     if sibling_bus.is_file():
         env.setdefault("AGENT_BUS_BIN", str(sibling_bus))
+    t0 = time.monotonic()
     proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     stop = threading.Event()
     interval = args.heartbeat_seconds or max(5, claim_lease // 3)
@@ -169,11 +205,12 @@ def run_agy(args: argparse.Namespace, hx: Harness, agent_id: str, claim_lease: i
     finally:
         stop.set()
         thread.join(timeout=5)
+    wall_ms = int(round((time.monotonic() - t0) * 1000))
     finished = subprocess.CompletedProcess(cmd, proc.returncode, out, err)
-    write_diagnostics(raw_path, {"agent_id": agent_id, "model": model, "mode": cmd[cmd.index("--mode") + 1]}, finished)
+    write_diagnostics(raw_path, {"agent_id": agent_id, "model": model, "mode": cmd[cmd.index("--mode") + 1], "wall_ms": wall_ms}, finished)
     if lost.is_set():
         raise RuntimeError("fence or claim lost during the turn")
-    return parse_agy_result(finished)
+    return parse_agy_result(finished), wall_ms
 
 
 def execute(args: argparse.Namespace, hx: Harness, agent_id: str, role: dict[str, Any], model: str, claimed: dict[str, Any], claim_lease: int, lost: threading.Event) -> dict[str, Any]:
@@ -184,11 +221,49 @@ def execute(args: argparse.Namespace, hx: Harness, agent_id: str, role: dict[str
     before = tree_snapshot(cwd) if role["read_only"] else ""
     prompt = claimed["runtime_output"] or env["payload_summary"]
     raw_path = root / "var" / "artifacts" / f"{env['id']}-{agent_id}-raw.json"
-    result = run_agy(args, hx, agent_id, claim_lease, cwd, prompt, model, role, lost, raw_path)
+    result, wall_ms = run_agy(args, hx, agent_id, claim_lease, cwd, prompt, model, role, lost, raw_path)
     usage = result.get("usage") or {}
+    reported_dur = result.get("duration_seconds")
+    duration_ms = int(round(float(reported_dur) * 1000)) if isinstance(reported_dur, (int, float)) and reported_dur > 0 else wall_ms
+    thinking_tokens = int(usage.get("thinking_tokens") or 0)
+    cache_read_tokens = int(usage.get("cache_read_tokens") or 0)
+    conv_id = str(result.get("conversation_id") or "")
+    steps, thinking_chars = extract_thinking_details(conv_id)
+    thinking_uri = ""
+    thinking_summary = ""
+    if steps:
+        t_name = f"{env['id']}-{agent_id}-thinking.json"
+        t_path = root / "var" / "artifacts" / t_name
+        t_path.parent.mkdir(parents=True, exist_ok=True)
+        t_path.write_text(json.dumps({
+            "conversation_id": conv_id, "agent_id": agent_id, "model": model,
+            "duration_ms": duration_ms, "usage": usage,
+            "thinking_steps_count": len(steps), "thinking_chars": thinking_chars, "steps": steps,
+        }, indent=2), encoding="utf-8")
+        t_sha = hashlib.sha256(t_path.read_bytes()).hexdigest()
+        thinking_uri = f"{ARTIFACT_URI}{t_name}#sha256={t_sha}"
+        first_line = next((ln.strip() for ln in steps[0]["thinking"].splitlines() if ln.strip()), "")[:240]
+        thinking_summary = f"{len(steps)} thinking step(s) ({thinking_chars} chars, {thinking_tokens} tok): {first_line}"[:450]
+    elif thinking_tokens > 0:
+        thinking_summary = f"{thinking_tokens} thinking tokens (transcript unavailable)"
+
+    diag = json.loads(raw_path.read_text(encoding="utf-8"))
+    diag.update({
+        "duration_ms": duration_ms, "thinking_tokens": thinking_tokens,
+        "cache_read_tokens": cache_read_tokens, "thinking_steps_count": len(steps),
+        "thinking_artifact": thinking_uri,
+    })
+    raw_path.write_text(json.dumps(diag, indent=2), encoding="utf-8")
+
     emit = ["--to", args.to or role["to"], "--kind", args.kind or role["kind"], "--cost-usd", "0.0",
             "--tokens-in", str(int(usage.get("input_tokens") or 0)),
-            "--tokens-out", str(int(usage.get("output_tokens") or 0)), "--model", model, "--tool", "agy"]
+            "--tokens-out", str(int(usage.get("output_tokens") or 0)),
+            "--duration-ms", str(duration_ms), "--thinking-tokens", str(thinking_tokens),
+            "--cache-read-tokens", str(cache_read_tokens), "--model", model, "--tool", "agy"]
+    if thinking_summary:
+        emit += ["--thinking-summary", thinking_summary]
+    if thinking_uri:
+        emit += ["--thinking-uri", thinking_uri]
     response = str(result.get("response") or "")
     if role["read_only"]:
         if tree_snapshot(cwd) != before:

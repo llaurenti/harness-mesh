@@ -68,10 +68,10 @@ elif mode == "touch_invariants":
     p = cwd / "pyproject.toml"
     p.write_text(p.read_text().replace("= 500", "= 9999"))
 print(json.dumps({
-    "conversation_id": "c1", "status": "SUCCESS", "response": cfg.get("response", "PLAN\nbody text\n"),
-    "duration_seconds": 1.0, "num_turns": 1,
-    "usage": {"input_tokens": 1200, "output_tokens": 300, "thinking_tokens": 0,
-              "cache_read_tokens": 0, "total_tokens": 1500},
+    "conversation_id": cfg.get("conversation_id", "c1"), "status": "SUCCESS", "response": cfg.get("response", "PLAN\nbody text\n"),
+    "duration_seconds": cfg.get("duration_seconds", 1.25), "num_turns": 1,
+    "usage": {"input_tokens": 1200, "output_tokens": 300, "thinking_tokens": cfg.get("thinking_tokens", 140),
+              "cache_read_tokens": cfg.get("cache_read_tokens", 500), "total_tokens": 1500},
 }))
 '''
 
@@ -380,6 +380,68 @@ class TestEndToEnd(MeshCase):
         self.assertEqual([e["status"] for e in chain], ["acked", "acked", "acked", "topic"])
         self.assertEqual(sum(e["telemetry"]["tokens_in"] for e in chain), 1200)
         self.assertEqual(self.leases(), [])
+
+    def test_runner_records_duration_and_thinking_details_to_bus_and_audit(self) -> None:
+        brain_dir = self.ws / "brain"
+        logs_dir = brain_dir / "conv-think-1" / ".system_generated" / "logs"
+        logs_dir.mkdir(parents=True, exist_ok=True)
+        (logs_dir / "transcript.jsonl").write_text(
+            "\n".join([
+                json.dumps({
+                    "step_index": 1,
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-12-14T00:00:01Z",
+                    "model": "gemini-4-neon-medium",
+                    "input_tokens": 900,
+                    "output_tokens": 120,
+                    "cache_read_tokens": 400,
+                    "tool_calls": [{"name": "read_file"}],
+                    "thinking": "Check existing invariants before editing.",
+                }),
+                json.dumps({
+                    "step_index": 2,
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-12-14T00:00:02Z",
+                    "model": "gemini-4-neon-medium",
+                    "input_tokens": 300,
+                    "output_tokens": 180,
+                    "cache_read_tokens": 100,
+                    "tool_calls": [],
+                    "thinking": "Everything passes cleanly.",
+                }),
+            ]) + "\n",
+            encoding="utf-8",
+        )
+        task = self.publish("role:mesh.dev.executor")
+        old_brain = os.environ.get("AGY_BRAIN_DIR")
+        os.environ["AGY_BRAIN_DIR"] = str(brain_dir)
+        try:
+            code, out = self.runner("dev-executor", mode="edit", conversation_id="conv-think-1", duration_seconds=2.5, thinking_tokens=210, cache_read_tokens=500)
+        finally:
+            if old_brain is None:
+                os.environ.pop("AGY_BRAIN_DIR", None)
+            else:
+                os.environ["AGY_BRAIN_DIR"] = old_brain
+        self.assertEqual((code, out["status"]), (0, "OK"), out)
+        (emitted,) = self.envelopes("role:mesh.dev.verifier")
+        tel = emitted["telemetry"]
+        self.assertEqual(tel["duration_ms"], 2500)
+        self.assertEqual(tel["tokens_thinking"], 210)
+        self.assertEqual(tel["tokens_cache_read"], 500)
+        self.assertIn("2 thinking step(s)", tel["thinking_summary"])
+        self.assertTrue(tel["thinking_uri"].startswith(f"file://var/artifacts/{task['id']}-dev-executor-thinking.json#sha256="))
+        thinking_file = self.ws / "var" / "artifacts" / f"{task['id']}-dev-executor-thinking.json"
+        self.assertTrue(thinking_file.is_file())
+        parsed_t = json.loads(thinking_file.read_text(encoding="utf-8"))
+        self.assertEqual(parsed_t["thinking_steps_count"], 2)
+        self.assertEqual(parsed_t["steps"][0]["tool_calls"], ["read_file"])
+
+        audit_rows = [json.loads(ln) for ln in (self.ws / "agents" / "var" / "audit.jsonl").read_text(encoding="utf-8").splitlines() if ln.strip()]
+        emit_row = [r for r in audit_rows if r["action"] == "emit"][-1]
+        self.assertEqual(emit_row["duration_ms"], 2500)
+        self.assertEqual(emit_row["tokens_thinking"], 210)
+        self.assertEqual(emit_row["tokens_cache_read"], 500)
+        self.assertEqual(emit_row["thinking_uri"], tel["thinking_uri"])
 
 
 if __name__ == "__main__":

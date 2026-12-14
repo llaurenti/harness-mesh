@@ -2,7 +2,7 @@
 id = "dev-executor-sandbox"
 name = "Mesh Sandbox Worktree Executor"
 role = "Fenced git_worktree code executor for agent-sandbox"
-model_tier = "gemini-4-neon-high"
+model_tier = "gemini-4-neon-medium"
 tags = ["stage-2b", "executor", "agent-sandbox"]
 
 [instructions]
