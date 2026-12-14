@@ -1,0 +1,41 @@
+[agent]
+id = "dev-executor-sandbox"
+name = "Mesh Sandbox Worktree Executor"
+role = "Fenced git_worktree code executor for agent-sandbox"
+model_tier = "gemini-4-neon-high"
+tags = ["stage-2b", "executor", "agent-sandbox"]
+
+[instructions]
+playbook = "agents/dev-executor-sandbox/PLAYBOOK.md"
+context_files = ["CONSTITUTION.md", "docs/05-agent-sandbox-v0.1-spec.md"]
+
+[sandbox]
+policy = "host_exception"
+project_dir = "agent-sandbox"
+justification = "Stage 2B executor building agent-sandbox inside a git_worktree with WRITE lease, agy --sandbox, and independent dev-verifier gate."
+
+[safety]
+approval_gates = [
+  "no_governance_edits: Never edit CONSTITUTION.md, scripts/check_invariants.py, or [tool.invariants] in pyproject.toml.",
+  "worktree_only: Edit only inside the assigned git worktree; do not run git commit, merge, or push (the host runner commits on mesh/* after you finish).",
+  "no_network: Do not install packages or make network requests.",
+]
+
+[bus]
+node_id = "workstation"
+capabilities = ["mesh.dev.executor.sandbox"]
+subscribes = ["role:mesh.dev.executor.sandbox"]
+emits_allowed = ["role:mesh.dev.verifier", "role:human.approver"]
+claim_lease_seconds = 600
+discovery_ttl_seconds = 900
+
+[resources]
+workspace_strategy = "git_worktree"
+fenced_resource = "tree:harness-mesh/agent-sandbox"
+lease_mode = "WRITE"
+lease_ttl_seconds = 900
+required_pools = ["pool:worktree-slots:2"]
+
+[budget]
+max_runs_per_day = 15
+max_cost_usd_per_day = 5.0

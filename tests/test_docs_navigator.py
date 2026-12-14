@@ -34,7 +34,8 @@ class DocsNavigatorTests(unittest.TestCase):
         self.assertTrue(pillars_by_id["agent-bus"]["exists"])
         self.assertTrue(pillars_by_id["agent-harness"]["exists"])
         self.assertTrue(pillars_by_id["agent-memory"]["exists"])
-        self.assertFalse(pillars_by_id["agent-sandbox"]["exists"])
+        self.assertTrue(pillars_by_id["agent-sandbox"]["exists"])
+        self.assertEqual(pillars_by_id["agent-sandbox"]["line_ratchet"], {})
         self.assertEqual(pillars_by_id["agent-memory"]["line_ratchet"], {})
         self.assertGreaterEqual(pillars_by_id["agent-memory"]["test_cases"], 20)
 

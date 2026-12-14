@@ -16,7 +16,7 @@ policy = "none"
 node_id = "workstation"
 capabilities = ["mesh.dev.verifier"]
 subscribes = ["role:mesh.dev.verifier"]
-emits_allowed = ["role:human.approver", "role:mesh.dev.executor", "topic:mesh.verify"]
+emits_allowed = ["role:human.approver", "role:mesh.dev.executor", "role:mesh.dev.executor.sandbox", "topic:mesh.verify"]
 claim_lease_seconds = 300
 discovery_ttl_seconds = 600
 

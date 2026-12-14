@@ -58,9 +58,14 @@ def protected_violations(wt: Path, base: str) -> list[str]:
 
 def invariant_gate(wt: Path, root: Path) -> tuple[list[str], str]:
     env = dict(os.environ)
-    sibling_bus = root / "agent-bus" / "bin" / "agent-bus"
-    if sibling_bus.is_file():
-        env.setdefault("AGENT_BUS_BIN", str(sibling_bus))
+    for env_key, rel in (
+        ("AGENT_BUS_BIN", ("agent-bus", "bin", "agent-bus")),
+        ("AGENT_MEMORY_BIN", ("agent-memory", "bin", "agent-memory")),
+        ("AGENT_SANDBOX_BIN", ("agent-sandbox", "bin", "agent-sandbox")),
+    ):
+        sibling_bin = root.joinpath(*rel)
+        if sibling_bin.is_file():
+            env.setdefault(env_key, str(sibling_bin))
     proc = sh([sys.executable, str(wt / "scripts" / "check_invariants.py"), "--root", str(wt), "--json"], timeout=1800, env=env)
     try:
         report = json.loads(proc.stdout)
@@ -105,8 +110,10 @@ def verify(args: argparse.Namespace, hx: Harness, claimed: dict[str, Any]) -> di
         summary = f"VERIFIED {label}; invariants ok; {counts}"
         emitted = hx.json("emit", AGENT, "--to", "role:human.approver", "--kind", "approval_req", "--summary", summary, "--json")
         return {"status": "VERIFIED", "envelope": emitted["envelope"]["id"]}
+    from_actor = str(claimed["envelope"].get("from_actor", ""))
+    bounce_to = "role:mesh.dev.executor.sandbox" if from_actor.endswith("/dev-executor-sandbox") else "role:mesh.dev.executor"
     summary = json.dumps({"verdict": "FAILED", "target": label, "problems": problems[:10]})[:3500]
-    bounced = hx.run("emit", AGENT, "--to", "role:mesh.dev.executor", "--kind", "task", "--summary", summary, "--json")
+    bounced = hx.run("emit", AGENT, "--to", bounce_to, "--kind", "task", "--summary", summary, "--json")
     if bounced.returncode != 0:
         hx.run("fail-claim", AGENT, "--no-requeue", "--reason", "verification_failed_unroutable", "--json")
         return {"status": "FAILED_DEAD_LETTER", "problems": problems}

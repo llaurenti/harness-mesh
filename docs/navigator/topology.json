@@ -250,6 +250,7 @@
   "expected_dev_cells": [
     "dev-critic",
     "dev-executor",
+    "dev-executor-sandbox",
     "dev-planner",
     "dev-verifier",
     "dev-watchdog"
