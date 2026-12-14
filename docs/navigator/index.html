@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Harness Mesh — Architecture &amp; Docs Navigator</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">HM</div>
+      <div>
+        <div class="brand-title" id="brand-title">Harness Mesh</div>
+        <div class="brand-sub" id="brand-sub">Architecture &amp; Documentation Navigator</div>
+      </div>
+    </div>
+
+    <div class="topbar-controls">
+      <span class="pill pill-stage" id="stage-pill">Loading...</span>
+      <span class="pill pill-gate" id="gate-pill">Gate: unverified</span>
+      <button class="btn btn-primary" id="verify-btn" type="button">Run Strict Gate</button>
+      <div class="search-wrap">
+        <input id="global-search" type="search" placeholder="Search docs, modules, backlog (Ctrl+K)" autocomplete="off">
+      </div>
+    </div>
+  </header>
+
+  <nav class="tabs" id="nav-tabs" aria-label="Navigator sections">
+    <button class="tab active" data-tab="overview" type="button">Overview &amp; Map</button>
+    <button class="tab" data-tab="pillars" type="button">Pillars &amp; Layers</button>
+    <button class="tab" data-tab="cells" type="button">Dev Cells (Stage 1.5)</button>
+    <button class="tab" data-tab="roadmap" type="button">Roadmap &amp; Backlog</button>
+    <button class="tab" data-tab="docs" type="button">Docs Reader</button>
+  </nav>
+
+  <main class="container" id="app-root">
+    <div class="loading-box">Loading workspace snapshot...</div>
+  </main>
+
+  <script src="/assets/app.js"></script>
+</body>
+</html>

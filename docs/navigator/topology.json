@@ -1,0 +1,257 @@
+{
+  "project": {
+    "name": "Harness Mesh",
+    "tagline": "Decentralized, vendor-agnostic control, data, and isolation planes for autonomous agent cells (Python 3.12+ stdlib only, AGPL-3.0-or-later).",
+    "current_stage": "Stage 2A Complete",
+    "next_milestone": "Stage 2B — agent-sandbox v0.1"
+  },
+  "planes": [
+    {
+      "id": "agent-bus",
+      "plane": "Communication, Discovery & Concurrency Plane",
+      "accent": "cyan",
+      "status": "shipped",
+      "version_label": "v0.2",
+      "spec_doc": "docs/01-agent-bus-v0.1-spec.md",
+      "readme_doc": "agent-bus/README.md",
+      "bounded_context": "Workflow-stateless operational Envelope routing (Unicast, Role-Anycast, Topic-PubSub), active Service Discovery heartbeats, unified READ | WRITE | SLOT resource leases with monotonic fencing_epoch, and append-only Causal Audit DAG.",
+      "key_primitives": [
+        "Envelope (trace_id, parent_id, ttl_hops, budget, context_uris)",
+        "ServiceDiscovery (cell heartbeats + capability matching)",
+        "Fenced Leases (READ / WRITE / SLOT with writer-preference fairness)",
+        "Causal Audit DAG + Dead-Letter Queue + Ping-Pong detection",
+        "Dual-framed stdio MCP server (Content-Length + NDJSON)"
+      ],
+      "invariants": [
+        "Stdlib SQLite WAL with zero third-party packages.",
+        "Payloads stay <= 4,000 chars (Claim-Check discipline; URIs + SHA-256 only).",
+        "Stale fencing_epoch fails closed on write/publish.",
+        "Infinite loops terminate via ttl_hops and trace cost caps."
+      ],
+      "cli_examples": [
+        "./agent-bus/bin/agent-bus discover --json",
+        "./agent-bus/bin/agent-bus publish --from cell:workstation/planner --to role:executor --kind task --summary 'Implement X' --uri memory://notes/spec-123#sha256=<hex>",
+        "./agent-bus/bin/agent-bus mcp"
+      ]
+    },
+    {
+      "id": "agent-harness",
+      "plane": "Cell Lifecycle & Vendor Driver Plane",
+      "accent": "amber",
+      "status": "shipped",
+      "version_label": "v0.4",
+      "spec_doc": "docs/04-agent-harness-v0.4-spec.md",
+      "readme_doc": "agent-harness/README.md",
+      "bounded_context": "Declarative agent.toml RoleSpec manifests ([memory]/[bus]/[resources]/[budget]/[loop]), deterministic bootstrap compilation over agent-memory, vendor drivers (agy, cursor, claude-code, exec, prompt), secret/forbidden-term guardrails, two-level fail-closed kill switch, fenced in_place / git_worktree isolation, and human HITL driver.",
+      "key_primitives": [
+        "Pure Data-Plane MemoryPort (AgentMemoryCliAdapter -> put/search/get Claim-Checks)",
+        "0-token tick (notify -> agent-bus / HumanDriverPort fallback; dispatch with ttl_hops & cost bounds)",
+        "human driver (inbox, idempotent outbox/ntfy deliver [2.C], decide approval_ack)",
+        "KillSwitch (pause / resume), GuardrailPort, & rolling 24h budget circuit breaker",
+        "Bus bridge (claim, turn-check heartbeat, emit, fail-claim, prune-worktree)"
+      ],
+      "invariants": [
+        "Fail-closed guardrails and two-level kill switch before spawn.",
+        "Fenced-turn invariant: heartbeat lease stays live across turn execution.",
+        "Zero skipped tests mesh-wide; write-ahead fsync deduplicates human alerts across crashes."
+      ],
+      "cli_examples": [
+        "./agent-harness/bin/agent-harness validate --agent agents/dev-executor/agent.toml",
+        "./agent-harness/bin/agent-harness tick --all --json",
+        "./agent-harness/bin/agent-harness human inbox --json",
+        "./agent-harness/bin/agent-harness prune-worktree dev-executor --delete-branch"
+      ]
+    },
+    {
+      "id": "agent-memory",
+      "plane": "Data & Knowledge Plane",
+      "accent": "emerald",
+      "status": "shipped",
+      "version_label": "v0.1",
+      "spec_doc": "docs/03-agent-memory-v0.1-spec.md",
+      "readme_doc": "agent-memory/README.md",
+      "bounded_context": "Git-backed, Obsidian-friendly UTF-8 Markdown + YAML frontmatter vault, idempotent regex secret-scrub gate, disposable SQLite FTS5 BM25 + optional loopback vector RRF index, default-deny scope ACLs, and runner-pinned stdio MCP server.",
+      "key_primitives": [
+        "memory://<ns>/<subpath> Claim-Check URIs + on-disk 64-hex SHA-256",
+        "Atomic writes (O_EXCL + fsync + os.link create-only / os.replace) + flock",
+        "lstat + O_NOFOLLOW cross-namespace symlink rejection",
+        "Single-domain AccessScope (zero SQL LIKE/GLOB) + runner-pinned MCP actor/scopes",
+        "Offline BM25 + loopback-only urllib RRF (k=60) + lock-free reindex circuit breaker"
+      ],
+      "invariants": [
+        "Pure Data Plane: zero reminders, zero notifiers, zero schedulers, zero LLM calls.",
+        "Every src/ module <= 500 lines (line_ratchet = {}, allowed_skips = {}).",
+        "Idempotent secret scrubbing before SHA-256, disk write, FTS5, and embedding.",
+        "search/list recompute SHA-256 directly from disk and prune missing files."
+      ],
+      "cli_examples": [
+        "./agent-memory/bin/agent-memory put --write-scope 'memory://notes/*' --uri memory://notes/spec-123 --kind note --title 'Retry backoff' --author human:operator --body 'Use jitter.' --json",
+        "./agent-memory/bin/agent-memory search --read-scope 'memory://notes/*' 'backoff' --json",
+        "./agent-memory/bin/agent-memory mcp --actor cell:workstation/dev-planner --read-scope 'memory://notes/*' --write-scope 'memory://notes/*'"
+      ]
+    },
+    {
+      "id": "agent-sandbox",
+      "plane": "Isolation Plane",
+      "accent": "violet",
+      "status": "greenfield",
+      "version_label": "v0.1 (planned)",
+      "spec_doc": "docs/05-agent-sandbox-v0.1-spec.md",
+      "readme_doc": "",
+      "bounded_context": "Hardened OS/container execution boundary: single-project mount, non-root dropped capabilities, read-only rootfs, anti-tamper .git/hooks + policy mounts, and default-deny Squid/egress allowlist proxy with explicit --net none mode.",
+      "key_primitives": [
+        "Single-project mount (no host home, SSH, cloud creds, or agent auth dirs)",
+        "Default-deny egress proxy (blocks RFC1918, loopback, 169.254.169.254, unallowlisted public hosts)",
+        "Read-only policy, .git/hooks, .git/config + core.hooksPath pinned off",
+        "verify self-test suite (must report 0 failures)"
+      ],
+      "invariants": [
+        "Non-root, all capabilities dropped, no-new-privileges, memory/CPU/PID limits.",
+        "Explicitly denies reading */.env and strips host harness MCP/hooks inside container.",
+        "Enforces OS-level vault isolation so sandboxed cells only reach agent-memory via scoped MCP."
+      ],
+      "cli_examples": [
+        "# Planned for Stage 2B (after docs/05-agent-sandbox-v0.1-spec.md is agreed)"
+      ]
+    }
+  ],
+  "flows": [
+    {
+      "id": "topology",
+      "label": "Full 4-Plane Mesh",
+      "summary": "Workflow-stateless peer node architecture: agent-harness drives Cells across agent-bus control plane, agent-memory Claim-Check data plane, and agent-sandbox isolation plane.",
+      "active_nodes": ["bus", "harness", "memory", "sandbox", "cells"],
+      "active_edges": ["cells-bus", "cells-harness", "cells-memory", "harness-sandbox", "bus-memory"]
+    },
+    {
+      "id": "claim_check",
+      "label": "Claim-Check & Scoped Memory",
+      "summary": "Large artifacts never bloat bus packets: Planner scrubs & writes Markdown to agent-memory -> receives URI#sha256=HEX -> publishes tiny Envelope on agent-bus -> Executor verifies on-disk SHA-256 via scoped MCP/CLI.",
+      "active_nodes": ["cells", "memory", "bus"],
+      "active_edges": ["cells-memory", "bus-memory", "cells-bus"]
+    },
+    {
+      "id": "dev_loop",
+      "label": "Stage 1.5 Fenced Worktree Loop",
+      "summary": "Self-hosted separation of powers: dev-watchdog dispatches -> dev-executor works inside leased git_worktree -> dev-verifier runs check_invariants.py independently -> human:operator approves.",
+      "active_nodes": ["bus", "harness", "cells", "sandbox"],
+      "active_edges": ["cells-bus", "cells-harness", "harness-sandbox"]
+    },
+    {
+      "id": "dreaming",
+      "label": "Dreaming Curator (v0.1+ Seed)",
+      "summary": "Offline memory-curator cell consolidates closed bus traces & artifacts in a vault git_worktree, verified deterministically by 0-token memory-verifier, merged only on human approval_ack before reindex regenerates INDEX.md.",
+      "active_nodes": ["harness", "memory", "bus", "cells"],
+      "active_edges": ["cells-harness", "cells-memory", "cells-bus"]
+    }
+  ],
+  "roadmap": [
+    {
+      "stage": "Stage 0",
+      "title": "Harness Foundation",
+      "target": "agent-harness v0.2",
+      "status": "done",
+      "summary": "sessions.json, audit.jsonl, single-shot spawn, 0-token tick, pause/resume kill switch, regex/NDA guardrails."
+    },
+    {
+      "stage": "Stage 1",
+      "title": "Bus + Harness Core",
+      "target": "agent-bus v0.2 + agent-harness v0.3",
+      "status": "done",
+      "summary": "SQLite WAL bus (unicast/role-anycast/topic), fenced READ|WRITE|SLOT leases, causal audit DAG, stdio MCP, git_worktree isolation, 24h budget breaker."
+    },
+    {
+      "stage": "Stage 1.5",
+      "title": "Self-Hosted Dev Cells",
+      "target": "agents/* + scripts/mesh_runner.py",
+      "status": "done",
+      "summary": "Dogfooded 5 dev cells (watchdog, planner, critic, executor, verifier). Closed Loop A (worktree code fix) and Loop B (spec review for agent-memory). Logged 17 sharp edges."
+    },
+    {
+      "stage": "Stage 2A-1",
+      "title": "Standalone Data Plane",
+      "target": "agent-memory v0.1",
+      "status": "done",
+      "summary": "Shipped standalone git repo (commit 19c565a): Markdown/YAML vault, lstat/O_NOFOLLOW symlinks, flock/O_EXCL atomic IO, idempotent scrub gate, FTS5 + loopback RRF, scope ACLs, dual-framed stdio MCP, 33/33 tests passing with 0 skips."
+    },
+    {
+      "stage": "Stage 2A-2",
+      "title": "Wire Memory into Harness",
+      "target": "agent-harness v0.4",
+      "status": "done",
+      "summary": "Replaced legacy ai-memory MemoryPort with scoped AgentMemoryCliAdapter, added [memory] scopes & [loop] bounds, migrated tick alerts onto agent-bus + human driver (inbox/deliver/decide with 2.C idempotency), added prune-worktree + targeted bus claim --id, cleared all 3 skips (66/66 harness, 22/22 bus, 0 skips mesh-wide)."
+    },
+    {
+      "stage": "Stage 2B",
+      "title": "Hardened Isolation Plane",
+      "target": "agent-sandbox v0.1",
+      "status": "next",
+      "summary": "Agree docs/05-agent-sandbox-v0.1-spec.md, build container + egress allowlist + anti-tamper policy mounts + verify self-test suite, wire into harness SandboxPort."
+    },
+    {
+      "stage": "Stage 3",
+      "title": "Multi-Node Peer Mesh",
+      "target": "v1.0",
+      "status": "planned",
+      "summary": "Pluggable NATS JetStream leaf nodes or WireGuard/Headscale HTTP gossip over unchanged RoleSpec, Envelope, and drivers."
+    }
+  ],
+  "backlog": [
+    {
+      "id": "2.A",
+      "title": "Causal ping-pong detection",
+      "target": "agent-bus (feat/ping-pong-detection)",
+      "status": "done",
+      "detail": "Fail-closed PingPongLoopError + terminal DLQ record (default window=6, min_unique=3)."
+    },
+    {
+      "id": "2.B",
+      "title": "Progressive disclosure & Dreaming curator",
+      "target": "agent-memory v0.1+ / harness cell",
+      "status": "seeded",
+      "detail": "Design seed in docs/03-agent-memory-dreaming-plan.md: per-namespace INDEX.md, immutable supersede, memory-curator + 0-token memory-verifier."
+    },
+    {
+      "id": "2.C",
+      "title": "Crash-recovery idempotency keys",
+      "target": "agent-harness v0.4 / agent-bus",
+      "status": "done",
+      "detail": "Deterministic idempotency keys (envelope.id / tick hash) with write-ahead fsync journal in HumanDriverAdapter prevent duplicate alerts on retry."
+    },
+    {
+      "id": "2.D",
+      "title": "Ordered gate precedence & actionable bounce feedback",
+      "target": "agent-harness v0.4",
+      "status": "deferred",
+      "detail": "Run Deny/Transform before approval_req, audit raw-artifact PII, standardize verifier rejection payloads."
+    },
+    {
+      "id": "2.E",
+      "title": "Hardened agent-sandbox verify traps",
+      "target": "agent-sandbox v0.1",
+      "status": "deferred",
+      "detail": "Test unallowlisted public hosts, */.env deny, stripped host MCP/hooks, and proxy echo-leak protection."
+    },
+    {
+      "id": "2.F",
+      "title": "Chaos verification & role consolidation",
+      "target": "Stage 2A / 2B",
+      "status": "deferred",
+      "detail": "Fault-injection chaos tests (tampered Claim-Checks, driver timeout, offline embedder) and Art. V role discipline."
+    },
+    {
+      "id": "2.G",
+      "title": "Declarative causal preconditions on trace DAG",
+      "target": "agent-bus Stage 2+",
+      "status": "deferred",
+      "detail": "Lightweight requires_ancestor_from check queried directly against SQLite envelopes DAG."
+    }
+  ],
+  "expected_dev_cells": [
+    "dev-critic",
+    "dev-executor",
+    "dev-planner",
+    "dev-verifier",
+    "dev-watchdog"
+  ]
+}

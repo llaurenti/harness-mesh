@@ -11,8 +11,8 @@ Each pillar is its own AGPL-3.0-or-later Git repository, ignored by this umbrell
 | Pillar | Bounded context | Status |
 |---|---|---|
 | [`agent-bus`](https://github.com/llaurenti/agent-bus) | Messaging, discovery, fenced leases, causal audit DAG, stdio MCP | v0.2 shipped |
-| [`agent-harness`](https://github.com/llaurenti/agent-harness) | Cell lifecycle, manifests, drivers, guardrails, kill switch, budgets | v0.3 shipped |
-| `agent-memory` | Data & knowledge plane | Greenfield |
+| [`agent-harness`](https://github.com/llaurenti/agent-harness) | Cell lifecycle, manifests, drivers, guardrails, kill switch, budgets | v0.4 shipped |
+| `agent-memory` | Durable Markdown vault, secret-scrub gate, FTS5/RRF index, scope ACLs, stdio MCP | v0.1 shipped |
 | `agent-sandbox` | Isolation plane | Greenfield |
 
 ## Workspace setup
@@ -34,8 +34,9 @@ python3 scripts/check_invariants.py --strict-sync
 
 This runs the invariant checks (layering, secrets, private paths, line caps, skip allowlist) and every pillar's tests. No third-party packages are required.
 
-## Documentation
+## Documentation & Interactive Navigator
 
+- `./bin/docs-nav` (or `python3 scripts/docs_navigator.py`) — launch the interactive local architecture & docs navigator (`--summary` for terminal output, `--export PATH` for a standalone HTML snapshot)
 - [docs/README.md](docs/README.md) — architecture blueprint
 - [CONSTITUTION.md](CONSTITUTION.md) — governing rules
 - [AGENTS.md](AGENTS.md) — engineering rules for agents

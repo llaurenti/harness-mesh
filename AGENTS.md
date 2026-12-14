@@ -6,7 +6,7 @@ Umbrella workspace for four orthogonal pillars. Each pillar is a standalone AGPL
 
 - `agent-bus/` — messaging, discovery, fenced leases, causal audit DAG, stdio MCP
 - `agent-harness/` — cell lifecycle, manifests, drivers, guardrails, kill switch, budgets
-- `agent-memory/` — data & knowledge plane (greenfield, not yet created)
+- `agent-memory/` — durable Markdown vault, secret-scrub gate, FTS5/RRF index, scope ACLs, stdio MCP
 - `agent-sandbox/` — isolation plane (greenfield, not yet created)
 
 ## Engineering rules
@@ -16,6 +16,7 @@ Umbrella workspace for four orthogonal pillars. Each pillar is a standalone AGPL
 3. **TDD on real invariants.** Every spec claim maps to an automated test in a claim-to-test matrix: domain invariants, security/fencing/ACL boundaries, regressions for real bugs. No filler getter/setter tests.
 4. **Spec before code.** For a new pillar or milestone, write `docs/NN-<name>-spec.md` (purpose, invariants, interfaces, verification matrix) and agree on it first.
 5. **No PII, secrets, or private paths** in code, tests, docs, or examples. Use repo-relative paths.
+6. **Keep the architecture navigator in sync.** Whenever pillars, dev cells, specs, or roadmap milestones change meaningfully, update [docs/navigator/topology.json](docs/navigator/topology.json) and verify via `./bin/docs-nav --summary`.
 
 ## Running tests
 
@@ -23,5 +24,5 @@ Umbrella workspace for four orthogonal pillars. Each pillar is a standalone AGPL
 python3 scripts/check_invariants.py   # full gate: invariants + every pillar's tests, zero unallowlisted skips
 PYTHONPATH=agent-harness/src python3 -m unittest discover -s agent-harness/tests
 PYTHONPATH=agent-bus/src python3 -m unittest discover -s agent-bus/tests
-# same pattern for agent-memory/ once it exists
+PYTHONPATH=agent-memory/src python3 -m unittest discover -s agent-memory/tests
 ```
