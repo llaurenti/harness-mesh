@@ -23,7 +23,7 @@ Tracked items captured from comparative review (including `Busson/agent_harness_
 - [ ] **Telemetry & raw-artifact PII scrub:** Audit `audit.jsonl` and `var/artifacts/*-raw.json` to ensure raw secrets/PII masked at the prompt boundary do not leak into observability logs.
 - [ ] **Actionable verifier feedback:** Standardize `dev-verifier` → `dev-executor` rejection payloads so every failure states *what* failed and *what concrete condition must hold* on retry (avoiding vague rejection loops).
 
-### 2.E — Hardened `agent-sandbox` `verify` self-test traps & policies (`docs/04-agent-sandbox-v0.1-spec.md`, Stage 2B)
+### 2.E — Hardened `agent-sandbox` `verify` self-test traps & policies (`docs/05-agent-sandbox-v0.1-spec.md`, Stage 2B)
 - [ ] **Public-internet default-deny check:** `verify` must test that unallowlisted *public* hosts fail closed in addition to RFC1918, loopback, and link-local cloud metadata (`169.254.169.254`), preventing allowlist-only-on-private-IP bugs.
 - [ ] **Project `.env` deny:** Explicitly deny reading `*/.env` (and similar secret dotfiles) even inside the mounted project directory unless explicitly opted in.
 - [ ] **Strip host harness extensions:** When running a full coding CLI inside `agent-sandbox`, strip/disable host-inherited MCP servers, hooks, and settings so the container cannot silently reach host integrations.
