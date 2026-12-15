@@ -54,7 +54,7 @@ class DocsNavigatorTests(unittest.TestCase):
 
         summary = render_terminal_summary(snap)
         self.assertIn("agent-memory", summary)
-        self.assertIn("Stage 2A", summary)
+        self.assertIn("Stage 2B", summary)
 
     def test_loopback_http_server_and_path_allowlist_security(self) -> None:
         with self.assertRaises(ValueError):

@@ -2,8 +2,8 @@
   "project": {
     "name": "Harness Mesh",
     "tagline": "Decentralized, vendor-agnostic control, data, and isolation planes for autonomous agent cells (Python 3.12+ stdlib only, AGPL-3.0-or-later).",
-    "current_stage": "Stage 2A Complete",
-    "next_milestone": "Stage 2B — agent-sandbox v0.1"
+    "current_stage": "Stage 2B Complete",
+    "next_milestone": "Stage 2C — Empirically-Gated Memory Consolidation (agent-memory v0.2 + Dreaming)"
   },
   "planes": [
     {
@@ -42,21 +42,23 @@
       "version_label": "v0.4",
       "spec_doc": "docs/04-agent-harness-v0.4-spec.md",
       "readme_doc": "agent-harness/README.md",
-      "bounded_context": "Declarative agent.toml RoleSpec manifests ([memory]/[bus]/[resources]/[budget]/[loop]), deterministic bootstrap compilation over agent-memory, vendor drivers (agy, cursor, claude-code, exec, prompt), secret/forbidden-term guardrails, two-level fail-closed kill switch, fenced in_place / git_worktree isolation, and human HITL driver.",
+      "bounded_context": "Declarative agent.toml RoleSpec manifests ([memory]/[sandbox]/[bus]/[resources]/[budget]/[loop]), cache-stable compile_bootstrap() over agent-memory, vendor drivers (agy, cursor, claude-code, exec, prompt), expanded SandboxPort with verify-attestation gating & sandbox CLI subcommands, secret/forbidden-term guardrails, two-level fail-closed kill switch, fenced in_place / git_worktree isolation, and human HITL driver.",
       "key_primitives": [
-        "Pure Data-Plane MemoryPort (AgentMemoryCliAdapter -> put/search/get Claim-Checks)",
+        "Pure Data-Plane MemoryPort (AgentMemoryCliAdapter -> put/search/get Claim-Checks) + cache-stable bootstrap prefix (MD-I4)",
         "0-token tick (notify -> agent-bus / HumanDriverPort fallback; dispatch with ttl_hops & cost bounds)",
         "human driver (inbox, idempotent outbox/ntfy deliver [2.C], decide approval_ack)",
+        "Expanded SandboxPort (container_sandbox/docker_sandbox, verify_attestation_valid gate, sandbox up/status/exec/verify/down)",
         "KillSwitch (pause / resume), GuardrailPort, & rolling 24h budget circuit breaker",
-        "Bus bridge (claim, turn-check heartbeat, emit, fail-claim, prune-worktree)"
+        "Bus bridge (claim, turn-check heartbeat, emit, fail-claim, prune-worktree with best-effort sandbox teardown)"
       ],
       "invariants": [
-        "Fail-closed guardrails and two-level kill switch before spawn.",
+        "Fail-closed guardrails, verify-attestation check_ready(), and two-level kill switch before spawn.",
         "Fenced-turn invariant: heartbeat lease stays live across turn execution.",
         "Zero skipped tests mesh-wide; write-ahead fsync deduplicates human alerts across crashes."
       ],
       "cli_examples": [
         "./agent-harness/bin/agent-harness validate --agent agents/dev-executor/agent.toml",
+        "./agent-harness/bin/agent-harness sandbox status dev-executor-sandbox --json",
         "./agent-harness/bin/agent-harness tick --all --json",
         "./agent-harness/bin/agent-harness human inbox --json",
         "./agent-harness/bin/agent-harness prune-worktree dev-executor --delete-branch"
@@ -94,24 +96,28 @@
       "id": "agent-sandbox",
       "plane": "Isolation Plane",
       "accent": "violet",
-      "status": "greenfield",
-      "version_label": "v0.1 (planned)",
+      "status": "shipped",
+      "version_label": "v0.1",
       "spec_doc": "docs/05-agent-sandbox-v0.1-spec.md",
-      "readme_doc": "",
-      "bounded_context": "Hardened OS/container execution boundary: single-project mount, non-root dropped capabilities, read-only rootfs, anti-tamper .git/hooks + policy mounts, and default-deny Squid/egress allowlist proxy with explicit --net none mode.",
+      "readme_doc": "agent-sandbox/README.md",
+      "bounded_context": "Hardened rootless Podman isolation plane: single-project mount, non-root dropped capabilities, read-only rootfs, host-trusted policy.toml + tighten-only --net, sanitized .git/config + isolated git_worktree projection, symlink-safe secret/harness masking + clean-slate 0600 env-file, Squid egress allowlist sidecar, and live V1..V7 verify suite with verify-attestation.json.",
       "key_primitives": [
-        "Single-project mount (no host home, SSH, cloud creds, or agent auth dirs)",
-        "Default-deny egress proxy (blocks RFC1918, loopback, 169.254.169.254, unallowlisted public hosts)",
-        "Read-only policy, .git/hooks, .git/config + core.hooksPath pinned off",
-        "verify self-test suite (must report 0 failures)"
+        "Single-project mount (no host home, SSH, cloud creds, or agent auth dirs; zero project mutation)",
+        "Default-deny Squid sidecar (blocks RFC1918, loopback, 169.254.169.254, raw IPs, unallowlisted public hosts)",
+        "Read-only policy, sanitized .git/config, isolated worktrees-mask, core.hooksPath=/dev/null",
+        "Live verify suite (V1..V7) + verify-attestation.json keyed to Podman image IDs and net_mode"
       ],
       "invariants": [
-        "Non-root, all capabilities dropped, no-new-privileges, memory/CPU/PID limits.",
-        "Explicitly denies reading */.env and strips host harness MCP/hooks inside container.",
-        "Enforces OS-level vault isolation so sandboxed cells only reach agent-memory via scoped MCP."
+        "Non-root (--userns=keep-id), --cap-drop=ALL, no-new-privileges, --read-only, memory/CPU/PID limits.",
+        "Symlink-safe masking of .env*/keys/tokens and .claude/.cursor/.gemini/.codex/.agents/.aws dirs.",
+        "Every src/ module <= 500 lines (line_ratchet = {}, allowed_skips = {})."
       ],
       "cli_examples": [
-        "# Planned for Stage 2B (after docs/05-agent-sandbox-v0.1-spec.md is agreed)"
+        "./agent-sandbox/bin/agent-sandbox build --json",
+        "./agent-sandbox/bin/agent-sandbox render-plan -C agent-sandbox --json",
+        "./agent-sandbox/bin/agent-sandbox verify --net allowlist --allow-domain example.org --json",
+        "./agent-sandbox/bin/agent-sandbox verify --net none --json",
+        "./agent-sandbox/bin/agent-sandbox status -C agent-sandbox --json"
       ]
     }
   ],
@@ -185,14 +191,14 @@
       "stage": "Stage 2B",
       "title": "Hardened Isolation Plane",
       "target": "agent-sandbox v0.1",
-      "status": "next",
-      "summary": "Agree docs/05-agent-sandbox-v0.1-spec.md, build container + egress allowlist + anti-tamper policy mounts + verify self-test suite, wire into harness SandboxPort (plus compile_bootstrap cache-prefix fix)."
+      "status": "done",
+      "summary": "Shipped agent-sandbox v0.1 via Loop A (49/49 tests, 0 line ratchets), passed live rootless Podman V1..V7 (7/7 passing on --net none and --net allowlist), wired SandboxPort/attestation gate/sandbox CLI into agent-harness (80/80 tests), and landed MD-I4 compile_bootstrap cache-prefix fix."
     },
     {
       "stage": "Stage 2C",
       "title": "Empirically-Gated Memory Consolidation",
       "target": "agent-memory v0.2 + Dreaming (2.B)",
-      "status": "planned",
+      "status": "next",
       "summary": "Spec in docs/06-agent-memory-v0.2-dreaming-spec.md: capped INDEX.md, pre-RRF relevance floor, var/usage.jsonl + memory_health.py, calibrated memory-verifier gates, Layer 2 golden IR suite, and Layer 3 two-stage counterfactual benchmark."
     },
     {
@@ -236,8 +242,8 @@
       "id": "2.E",
       "title": "Hardened agent-sandbox verify traps",
       "target": "agent-sandbox v0.1",
-      "status": "deferred",
-      "detail": "Test unallowlisted public hosts, */.env deny, stripped host MCP/hooks, and proxy echo-leak protection."
+      "status": "done",
+      "detail": "Live V6/V7 probes verify unallowlisted public hosts, raw IPs/RFC1918/metadata, */.env masking, and stripped host harness dirs/env in agent-sandbox v0.1 (proxy-injected API keys & echo-leak scrubbing tracked for v0.2)."
     },
     {
       "id": "2.F",
