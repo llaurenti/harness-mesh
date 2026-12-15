@@ -42,4 +42,4 @@ Tracked items captured from comparative review (including `Busson/agent_harness_
 
 ## Status of sibling items from the same review
 - **2.A (Causal ping-pong detection):** Implemented in `agent-bus` branch `feat/ping-pong-detection` (fail-closed `PingPongLoopError` + terminal DLQ record, default `window=6, min_unique=3`).
-- **2.B (Memory progressive disclosure & offline "Dreaming" curator cell):** Agreed design seed saved in [03-agent-memory-dreaming-plan.md](03-agent-memory-dreaming-plan.md) (feeds `docs/03-agent-memory-v0.1-spec.md`).
+- **2.B (Memory progressive disclosure & offline "Dreaming" curator cell):** Agreed specification in [06-agent-memory-v0.2-dreaming-spec.md](06-agent-memory-v0.2-dreaming-spec.md) (Stage 2C, superseding the seed in [03-agent-memory-dreaming-plan.md](03-agent-memory-dreaming-plan.md)).

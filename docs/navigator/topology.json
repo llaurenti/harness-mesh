@@ -186,7 +186,14 @@
       "title": "Hardened Isolation Plane",
       "target": "agent-sandbox v0.1",
       "status": "next",
-      "summary": "Agree docs/05-agent-sandbox-v0.1-spec.md, build container + egress allowlist + anti-tamper policy mounts + verify self-test suite, wire into harness SandboxPort."
+      "summary": "Agree docs/05-agent-sandbox-v0.1-spec.md, build container + egress allowlist + anti-tamper policy mounts + verify self-test suite, wire into harness SandboxPort (plus compile_bootstrap cache-prefix fix)."
+    },
+    {
+      "stage": "Stage 2C",
+      "title": "Empirically-Gated Memory Consolidation",
+      "target": "agent-memory v0.2 + Dreaming (2.B)",
+      "status": "planned",
+      "summary": "Spec in docs/06-agent-memory-v0.2-dreaming-spec.md: capped INDEX.md, pre-RRF relevance floor, var/usage.jsonl + memory_health.py, calibrated memory-verifier gates, Layer 2 golden IR suite, and Layer 3 two-stage counterfactual benchmark."
     },
     {
       "stage": "Stage 3",
@@ -207,9 +214,9 @@
     {
       "id": "2.B",
       "title": "Progressive disclosure & Dreaming curator",
-      "target": "agent-memory v0.1+ / harness cell",
-      "status": "seeded",
-      "detail": "Design seed in docs/03-agent-memory-dreaming-plan.md: per-namespace INDEX.md, immutable supersede, memory-curator + 0-token memory-verifier."
+      "target": "agent-memory v0.2 / Stage 2C",
+      "status": "specified",
+      "detail": "Agreed spec in docs/06-agent-memory-v0.2-dreaming-spec.md: capped INDEX.md, pre-RRF floor, var/usage.jsonl + memory_health.py, calibrated memory-verifier gates, Layer 2 IR benchmark, and Layer 3 two-stage counterfactual gate."
     },
     {
       "id": "2.C",
