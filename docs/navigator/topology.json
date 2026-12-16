@@ -2,8 +2,8 @@
   "project": {
     "name": "Harness Mesh",
     "tagline": "Decentralized, vendor-agnostic control, data, and isolation planes for autonomous agent cells (Python 3.12+ stdlib only, AGPL-3.0-or-later).",
-    "current_stage": "Stage 2B Complete",
-    "next_milestone": "Stage 2C — Empirically-Gated Memory Consolidation (agent-memory v0.2 + Dreaming)"
+    "current_stage": "Stage 2C Complete",
+    "next_milestone": "Stage 3 — Multi-Node Peer Mesh (plus opt-in Layer 3 B1 replay for tick dreaming promotion)"
   },
   "planes": [
     {
@@ -69,8 +69,8 @@
       "plane": "Data & Knowledge Plane",
       "accent": "emerald",
       "status": "shipped",
-      "version_label": "v0.1",
-      "spec_doc": "docs/03-agent-memory-v0.1-spec.md",
+      "version_label": "v0.2",
+      "spec_doc": "docs/06-agent-memory-v0.2-dreaming-spec.md",
       "readme_doc": "agent-memory/README.md",
       "bounded_context": "Git-backed, Obsidian-friendly UTF-8 Markdown + YAML frontmatter vault, idempotent regex secret-scrub gate, disposable SQLite FTS5 BM25 + optional loopback vector RRF index, default-deny scope ACLs, and runner-pinned stdio MCP server.",
       "key_primitives": [
@@ -198,8 +198,8 @@
       "stage": "Stage 2C",
       "title": "Empirically-Gated Memory Consolidation",
       "target": "agent-memory v0.2 + Dreaming (2.B)",
-      "status": "next",
-      "summary": "Spec in docs/06-agent-memory-v0.2-dreaming-spec.md: capped INDEX.md, pre-RRF relevance floor, var/usage.jsonl + memory_health.py, calibrated memory-verifier gates, Layer 2 golden IR suite, and Layer 3 two-stage counterfactual benchmark."
+      "status": "done",
+      "summary": "Shipped agent-memory v0.2 (51/51 tests, 0 skips, 0 line ratchets), agent-harness injection telemetry (84/84 tests), memory-curator/memory-verifier cells + 0-token verifier (MD-5..MD-8), memory_health.py (MD-10), and opt-in Layer 3 memory_benchmark.py (B1). Automated tick dreaming stays disabled until B1 live replay passes."
     },
     {
       "stage": "Stage 3",
@@ -221,8 +221,8 @@
       "id": "2.B",
       "title": "Progressive disclosure & Dreaming curator",
       "target": "agent-memory v0.2 / Stage 2C",
-      "status": "specified",
-      "detail": "Agreed spec in docs/06-agent-memory-v0.2-dreaming-spec.md: capped INDEX.md, pre-RRF floor, var/usage.jsonl + memory_health.py, calibrated memory-verifier gates, Layer 2 IR benchmark, and Layer 3 two-stage counterfactual gate."
+      "status": "done",
+      "detail": "Shipped docs/06-agent-memory-v0.2-dreaming-spec.md across Slices 2C-1..2C-3 (automated tick dreaming remains gated behind opt-in Layer 3 B1 replay)."
     },
     {
       "id": "2.C",

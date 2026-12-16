@@ -7,8 +7,8 @@ Self-contained launchpad for a fresh session. Read this, then [docs/README.md](d
 | Pillar | Bounded context | Status |
 |---|---|---|
 | `agent-bus/` | Communication, discovery, concurrency | **v0.2 shipped** (AGPL-3.0, 23 tests) |
-| `agent-harness/` | Cell lifecycle, drivers, guardrails, kill switch, budgets | **v0.4 shipped** (AGPL-3.0, 80 tests, 0 skips) |
-| `agent-memory/` | Data & knowledge plane | **v0.1 shipped** (AGPL-3.0, 33 tests, 0 skips, 0 line ratchets) |
+| `agent-harness/` | Cell lifecycle, drivers, guardrails, kill switch, budgets | **v0.4 shipped** (AGPL-3.0, 84 tests, 0 skips) |
+| `agent-memory/` | Data & knowledge plane | **v0.2 shipped** (AGPL-3.0, 51 tests, 0 skips, 0 line ratchets) |
 | `agent-sandbox/` | Isolation plane | **v0.1 shipped** (AGPL-3.0, 49 tests, 0 skips, 0 line ratchets) |
 
 ## 2. Verified current state (Stage 1.5, Stage 2A & Stage 2B complete)
@@ -48,7 +48,7 @@ Self-contained launchpad for a fresh session. Read this, then [docs/README.md](d
 1. **Stage 1.5 — self-hosted dev cells (complete).** Manifests under `agents/`, `scripts/mesh_runner.py`, Loop A + Loop B closed, 17 sharp edges captured.
 2. **Stage 2A — `agent-memory` v0.1 + `agent-harness` v0.4 (complete).** Shipped `agent-memory` v0.1, wired `agent-memory` into `agent-harness` v0.4 with `[memory]` scopes/`[loop]` bounds, migrated tick alerts onto `agent-bus` + `human` driver (`inbox`/`deliver`/`decide` with 2.C idempotency), added `prune-worktree` and bus `claim --id`, and removed all 3 skips.
 3. **Stage 2B — `agent-sandbox` v0.1 (complete).** Shipped standalone `agent-sandbox/` v0.1 via Loop A (`dev-executor-sandbox` -> `dev-verifier`), passed live rootless Podman `verify` (`V1..V7`, 0 failures on `--net none` and `--net allowlist`), wired expanded `SandboxPort` / `SandboxCliAdapter` / `sandbox` CLI into `agent-harness`, and pulled forward the `compile_bootstrap()` cache-prefix fix (`MD-I4`).
-4. **Stage 2C — Empirically-Gated Memory Consolidation (`agent-memory` v0.2 + Dreaming `2.B`, next).** Agreed [docs/06-agent-memory-v0.2-dreaming-spec.md](docs/06-agent-memory-v0.2-dreaming-spec.md): capped `INDEX.md`, pre-RRF relevance floor, `var/usage.jsonl` + `memory_health.py`, calibrated `memory-verifier` anti-pollution gates, Layer 2 golden IR suite, and Layer 3 two-stage multi-trial counterfactual benchmark.
+4. **Stage 2C — Empirically-Gated Memory Consolidation (`agent-memory` v0.2 + Dreaming `2.B`, complete; `tick` dreaming gated on opt-in Layer 3 `B1` replay).** Shipped `agent-memory` v0.2 (51 tests, `MD-1..3`, `MD-9`, `MD-11`), `agent-harness` injection telemetry + pre-RRF floor forwarding (84 tests), `memory-curator` / `memory-verifier` cells + 0-token `scripts/memory_verifier.py` (`MD-5..8`), `scripts/memory_health.py` (`MD-10`), and opt-in `scripts/memory_benchmark.py` (`B1`). Automated `tick` dreaming remains disabled until `memory_benchmark.py` passes live Stage A + Stage B.
 5. **Stage 3 — multi-node mesh (v1.0).** Pluggable broker adapter (NATS JetStream leaf nodes or WireGuard/Headscale HTTP gossip) with no change to `RoleSpec`, `Envelope` or drivers.
 
 ## 6. First session checklist
