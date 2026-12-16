@@ -1,0 +1,27 @@
+[agent]
+id = "memory-verifier"
+name = "Mesh Memory Dreaming Verifier"
+role = "0-token deterministic anti-pollution verifier for memory-curator vault worktrees"
+model_tier = "none"
+tags = ["stage-2c", "dreaming", "verifier"]
+
+[instructions]
+playbook = "agents/memory-verifier/PLAYBOOK.md"
+context_files = ["CONSTITUTION.md"]
+
+[sandbox]
+policy = "none"
+
+[bus]
+node_id = "workstation"
+capabilities = ["mesh.memory.verifier"]
+subscribes = ["role:mesh.memory.verifier"]
+emits_allowed = ["role:human.approver", "role:mesh.memory.curator", "topic:mesh.memory.verify"]
+claim_lease_seconds = 300
+discovery_ttl_seconds = 600
+
+[resources]
+workspace_strategy = "none"
+
+[budget]
+max_runs_per_day = 30

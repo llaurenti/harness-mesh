@@ -1,0 +1,48 @@
+[agent]
+id = "memory-curator"
+name = "Mesh Memory Dreaming Curator"
+role = "Offline dreaming consolidator over an isolated git_worktree of the memory vault"
+model_tier = "gemini-4-neon-medium"
+tags = ["stage-2c", "dreaming", "curator"]
+
+[instructions]
+playbook = "agents/memory-curator/PLAYBOOK.md"
+context_files = ["CONSTITUTION.md", "docs/06-agent-memory-v0.2-dreaming-spec.md"]
+
+[memory]
+namespace = "memory-curator"
+read_scopes = ["memory://*"]
+write_scopes = ["memory://notes/*", "memory://decisions/*", "memory://conflicts/*"]
+recall_limit = 0
+
+[sandbox]
+policy = "host_exception"
+project_dir = "var/memory-vault"
+justification = "Offline dreaming curator operating in an isolated git_worktree of the separate vault repo with WRITE lease and independent 0-token memory-verifier gate."
+
+[safety]
+approval_gates = [
+  "protect_authority: Never edit, supersede, or delete notes with pinned: true or author: human:*; write conflicts/<slug>.md instead.",
+  "no_active_delete: Never delete status: active notes; transition outdated notes to status: superseded with superseded_by.",
+  "no_index_edit: Never edit or commit INDEX.md (regenerated post-merge by agent-memory reindex).",
+  "batch_and_provenance: At most 5 changed notes per batch; every added/modified note must carry non-empty trace_id, source_uris, valid code_refs, and advance .curator/watermark.json monotonically.",
+]
+
+[bus]
+node_id = "workstation"
+capabilities = ["mesh.memory.curator"]
+subscribes = ["role:mesh.memory.curator"]
+emits_allowed = ["role:mesh.memory.verifier", "role:human.approver"]
+claim_lease_seconds = 600
+discovery_ttl_seconds = 900
+
+[resources]
+workspace_strategy = "git_worktree"
+fenced_resource = "tree:harness-mesh/memory-vault"
+lease_mode = "WRITE"
+lease_ttl_seconds = 900
+required_pools = ["pool:worktree-slots:2"]
+
+[budget]
+max_runs_per_day = 6
+max_cost_usd_per_day = 2.0

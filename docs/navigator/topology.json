@@ -267,6 +267,8 @@
     "dev-executor-sandbox",
     "dev-planner",
     "dev-verifier",
-    "dev-watchdog"
+    "dev-watchdog",
+    "memory-curator",
+    "memory-verifier"
   ]
 }

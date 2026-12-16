@@ -27,6 +27,7 @@ ROLES: dict[str, dict[str, Any]] = {
     "dev-executor": {"mode": "accept-edits", "sandbox": True, "to": "role:mesh.dev.verifier", "kind": "task", "read_only": False, "allow": ["command(python3)", *READ_ONLY_CMDS]},
     "dev-executor-memory": {"mode": "accept-edits", "sandbox": True, "to": "role:mesh.dev.verifier", "kind": "task", "read_only": False, "allow": ["command(python3)", *READ_ONLY_CMDS]},
     "dev-executor-sandbox": {"mode": "accept-edits", "sandbox": True, "to": "role:mesh.dev.verifier", "kind": "task", "read_only": False, "allow": ["command(python3)", *READ_ONLY_CMDS]},
+    "memory-curator": {"mode": "accept-edits", "sandbox": True, "to": "role:mesh.memory.verifier", "kind": "task", "read_only": False, "allow": ["command(python3)", *READ_ONLY_CMDS]},
 }
 
 
