@@ -111,7 +111,12 @@ def verify(args: argparse.Namespace, hx: Harness, claimed: dict[str, Any]) -> di
         emitted = hx.json("emit", AGENT, "--to", "role:human.approver", "--kind", "approval_req", "--summary", summary, "--json")
         return {"status": "VERIFIED", "envelope": emitted["envelope"]["id"]}
     from_actor = str(claimed["envelope"].get("from_actor", ""))
-    bounce_to = "role:mesh.dev.executor.sandbox" if from_actor.endswith("/dev-executor-sandbox") else "role:mesh.dev.executor"
+    if from_actor.endswith("/dev-executor-memory"):
+        bounce_to = "role:mesh.dev.executor.memory"
+    elif from_actor.endswith("/dev-executor-sandbox"):
+        bounce_to = "role:mesh.dev.executor.sandbox"
+    else:
+        bounce_to = "role:mesh.dev.executor"
     summary = json.dumps({"verdict": "FAILED", "target": label, "problems": problems[:10]})[:3500]
     bounced = hx.run("emit", AGENT, "--to", bounce_to, "--kind", "task", "--summary", summary, "--json")
     if bounced.returncode != 0:

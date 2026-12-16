@@ -263,6 +263,7 @@
   "expected_dev_cells": [
     "dev-critic",
     "dev-executor",
+    "dev-executor-memory",
     "dev-executor-sandbox",
     "dev-planner",
     "dev-verifier",

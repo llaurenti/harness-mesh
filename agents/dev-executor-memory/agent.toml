@@ -1,0 +1,41 @@
+[agent]
+id = "dev-executor-memory"
+name = "Mesh Memory Worktree Executor"
+role = "Fenced git_worktree code executor for agent-memory"
+model_tier = "gemini-4-neon-medium"
+tags = ["stage-2c", "executor", "agent-memory"]
+
+[instructions]
+playbook = "agents/dev-executor-memory/PLAYBOOK.md"
+context_files = ["CONSTITUTION.md", "docs/06-agent-memory-v0.2-dreaming-spec.md"]
+
+[sandbox]
+policy = "host_exception"
+project_dir = "agent-memory"
+justification = "Stage 2C executor upgrading agent-memory inside a git_worktree with WRITE lease, agy --sandbox, and independent dev-verifier gate."
+
+[safety]
+approval_gates = [
+  "no_governance_edits: Never edit CONSTITUTION.md, scripts/check_invariants.py, or [tool.invariants] in pyproject.toml.",
+  "worktree_only: Edit only inside the assigned git worktree; do not run git commit, merge, or push (the host runner commits on mesh/* after you finish).",
+  "no_network: Do not install packages or make network requests.",
+]
+
+[bus]
+node_id = "workstation"
+capabilities = ["mesh.dev.executor.memory"]
+subscribes = ["role:mesh.dev.executor.memory"]
+emits_allowed = ["role:mesh.dev.verifier", "role:human.approver"]
+claim_lease_seconds = 600
+discovery_ttl_seconds = 900
+
+[resources]
+workspace_strategy = "git_worktree"
+fenced_resource = "tree:harness-mesh/agent-memory"
+lease_mode = "WRITE"
+lease_ttl_seconds = 900
+required_pools = ["pool:worktree-slots:2"]
+
+[budget]
+max_runs_per_day = 15
+max_cost_usd_per_day = 5.0

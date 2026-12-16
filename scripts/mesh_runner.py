@@ -25,6 +25,7 @@ ROLES: dict[str, dict[str, Any]] = {
     "dev-planner": {"mode": "plan", "sandbox": False, "to": "role:mesh.dev.critic", "kind": "task", "read_only": True, "allow": READ_ONLY_CMDS},
     "dev-critic": {"mode": "plan", "sandbox": False, "to": "role:human.approver", "kind": "approval_req", "read_only": True, "allow": READ_ONLY_CMDS},
     "dev-executor": {"mode": "accept-edits", "sandbox": True, "to": "role:mesh.dev.verifier", "kind": "task", "read_only": False, "allow": ["command(python3)", *READ_ONLY_CMDS]},
+    "dev-executor-memory": {"mode": "accept-edits", "sandbox": True, "to": "role:mesh.dev.verifier", "kind": "task", "read_only": False, "allow": ["command(python3)", *READ_ONLY_CMDS]},
     "dev-executor-sandbox": {"mode": "accept-edits", "sandbox": True, "to": "role:mesh.dev.verifier", "kind": "task", "read_only": False, "allow": ["command(python3)", *READ_ONLY_CMDS]},
 }
 
