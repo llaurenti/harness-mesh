@@ -9,6 +9,12 @@ tags = ["stage-2b", "executor", "agent-sandbox"]
 playbook = "agents/dev-executor-sandbox/PLAYBOOK.md"
 context_files = ["CONSTITUTION.md", "docs/05-agent-sandbox-v0.1-spec.md"]
 
+[memory]
+namespace = "dev-executor-sandbox"
+read_scopes = ["memory://notes/*", "memory://sessions/dev-executor-sandbox/*"]
+write_scopes = ["memory://sessions/dev-executor-sandbox/*"]
+recall_limit = 0
+
 [sandbox]
 policy = "host_exception"
 project_dir = "agent-sandbox"

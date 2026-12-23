@@ -9,6 +9,12 @@ tags = ["stage-1.5", "executor"]
 playbook = "agents/dev-executor/PLAYBOOK.md"
 context_files = ["CONSTITUTION.md", "agent-harness/AGENTS.md"]
 
+[memory]
+namespace = "dev-executor"
+read_scopes = ["memory://notes/*", "memory://sessions/dev-executor/*"]
+write_scopes = ["memory://sessions/dev-executor/*"]
+recall_limit = 0
+
 [sandbox]
 policy = "host_exception"
 project_dir = "agent-harness"

@@ -9,6 +9,12 @@ tags = ["stage-2c", "executor", "agent-memory"]
 playbook = "agents/dev-executor-memory/PLAYBOOK.md"
 context_files = ["CONSTITUTION.md", "docs/06-agent-memory-v0.2-dreaming-spec.md"]
 
+[memory]
+namespace = "dev-executor-memory"
+read_scopes = ["memory://notes/*", "memory://sessions/dev-executor-memory/*"]
+write_scopes = ["memory://sessions/dev-executor-memory/*"]
+recall_limit = 0
+
 [sandbox]
 policy = "host_exception"
 project_dir = "agent-memory"

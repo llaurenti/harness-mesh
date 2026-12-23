@@ -9,6 +9,12 @@ tags = ["stage-1.5", "planner"]
 playbook = "agents/dev-planner/PLAYBOOK.md"
 context_files = ["CONSTITUTION.md", "HANDOFF.md", "docs/README.md"]
 
+[memory]
+namespace = "dev-planner"
+read_scopes = ["memory://notes/*", "memory://decisions/*", "memory://sessions/*"]
+write_scopes = []
+recall_limit = 0
+
 [sandbox]
 policy = "host_exception"
 justification = "Read-only planning cell driven via agy -p --mode plan; outer runner enforces a clean git tree."

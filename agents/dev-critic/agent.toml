@@ -2,12 +2,18 @@
 id = "dev-critic"
 name = "Mesh Adversarial Critic"
 role = "Cross-model adversarial reviewer checking specs against CONSTITUTION.md"
-model_tier = "claude-sonnet-5-5-high"
+model_tier = "claude-opus-5-5-high"
 tags = ["stage-1.5", "critic"]
 
 [instructions]
 playbook = "agents/dev-critic/PLAYBOOK.md"
 context_files = ["CONSTITUTION.md", "HANDOFF.md", "docs/README.md"]
+
+[memory]
+namespace = "dev-critic"
+read_scopes = ["memory://notes/*", "memory://decisions/*", "memory://sessions/*"]
+write_scopes = []
+recall_limit = 0
 
 [sandbox]
 policy = "host_exception"

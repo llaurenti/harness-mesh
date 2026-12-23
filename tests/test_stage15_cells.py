@@ -183,7 +183,7 @@ class TestManifestsAndWatchdog(MeshCase):
         specs = {s["id"]: s for s in json.loads(proc.stdout) if s["id"] in CELLS}
         self.assertEqual(sorted(specs), list(CELLS))
         self.assertEqual(specs["dev-planner"]["model_tier"], "gemini-4-neon-high")
-        self.assertEqual(specs["dev-critic"]["model_tier"], "claude-sonnet-5-5-high")
+        self.assertRegex(specs["dev-critic"]["model_tier"], r"^claude-.+")
         self.assertEqual(specs["dev-executor"]["workspace_strategy"], "git_worktree")
         self.assertEqual(specs["dev-executor"]["bus_capabilities"], ["mesh.dev.executor"])
         self.assertEqual(specs["dev-watchdog"]["loop_dispatch_to"], "role:mesh.dev.executor")

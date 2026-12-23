@@ -70,12 +70,20 @@ def _load_memory_stats(
 
 def _load_audit_events(
     audit_file: Path,
-) -> tuple[dict[str, set[str]], dict[str, int], list[str]]:
+) -> tuple[
+    dict[str, set[str]],
+    dict[str, dict[str, set[str]]],
+    dict[tuple[str, str], set[tuple[str, str]]],
+    dict[str, int],
+    list[str],
+]:
     trace_to_uris: dict[str, set[str]] = {}
+    trace_agent_uris: dict[str, dict[str, set[str]]] = {}
+    audit_actor_regimes: dict[tuple[str, str], set[tuple[str, str]]] = {}
     audit_injects: dict[str, int] = {}
     warnings: list[str] = []
     if not audit_file.is_file():
-        return (trace_to_uris, audit_injects, warnings)
+        return (trace_to_uris, trace_agent_uris, audit_actor_regimes, audit_injects, warnings)
     for lineno, raw in enumerate(audit_file.read_text(encoding="utf-8", errors="replace").splitlines(), start=1):
         line = raw.strip()
         if not line:
@@ -87,19 +95,26 @@ def _load_audit_events(
             continue
         if not isinstance(row, dict):
             continue
-        uris = [str(u) for u in (row.get("injected_memory_uris") or ()) if isinstance(u, str) and u.startswith("memory://")]
-        if not uris:
-            continue
-        for uri in uris:
-            audit_injects[uri] = audit_injects.get(uri, 0) + 1
+        agent_id = str(row.get("agent_id") or "").strip()
         trace_id = str(row.get("trace_id") or "").strip()
         if not trace_id:
             m = _TRACE_DETAIL_RE.search(str(row.get("detail") or ""))
             if m:
                 trace_id = m.group(1)
+        model = str(row.get("model") or "").strip()
+        if trace_id and agent_id and model:
+            driver = str(row.get("driver") or "unknown").strip() or "unknown"
+            audit_actor_regimes.setdefault((trace_id, agent_id), set()).add((driver, model))
+        uris = [str(u) for u in (row.get("injected_memory_uris") or ()) if isinstance(u, str) and u.startswith("memory://")]
+        if not uris:
+            continue
+        for uri in uris:
+            audit_injects[uri] = audit_injects.get(uri, 0) + 1
         if trace_id:
             trace_to_uris.setdefault(trace_id, set()).update(uris)
-    return (trace_to_uris, audit_injects, warnings)
+            if agent_id:
+                trace_agent_uris.setdefault(trace_id, {}).setdefault(agent_id, set()).update(uris)
+    return (trace_to_uris, trace_agent_uris, audit_actor_regimes, audit_injects, warnings)
 
 
 def _is_verifier_bounce(from_actor: str, kind: str, payload_summary: str) -> bool:
@@ -114,21 +129,48 @@ def _is_verifier_bounce(from_actor: str, kind: str, payload_summary: str) -> boo
     return isinstance(parsed, dict) and parsed.get("verdict") == "FAILED"
 
 
+def _actor_agent_id(from_actor: str) -> str:
+    if from_actor.startswith("cell:") and "/" in from_actor:
+        return from_actor.rsplit("/", 1)[-1].strip()
+    return ""
+
+
+def _parse_regime(telemetry_json: str) -> tuple[str, str] | None:
+    try:
+        tel = json.loads(telemetry_json or "{}")
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(tel, dict):
+        return None
+    model = str(tel.get("model") or "").strip()
+    if not model:
+        return None
+    driver = str(tel.get("driver") or "unknown").strip() or "unknown"
+    return (driver, model)
+
+
 def _load_bus_traces(
     bus_db: Path,
     trace_to_uris: dict[str, set[str]],
-) -> tuple[dict[str, bool], list[str]]:
+) -> tuple[
+    dict[str, bool],
+    dict[str, set[tuple[str, str]]],
+    dict[tuple[str, str], set[tuple[str, str]]],
+    list[str],
+]:
     trace_bounced: dict[str, bool] = {}
+    trace_regimes: dict[str, set[tuple[str, str]]] = {}
+    bus_actor_regimes: dict[tuple[str, str], set[tuple[str, str]]] = {}
     warnings: list[str] = []
     if not bus_db.is_file():
-        return (trace_bounced, warnings)
+        return (trace_bounced, trace_regimes, bus_actor_regimes, warnings)
     conn = sqlite3.connect(f"file:{bus_db}?mode=ro", uri=True, timeout=5.0)
     try:
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
             """
             SELECT trace_id, from_actor, kind, payload_summary,
-                   context_uris_json, status, attempt_count, dead_letter_reason
+                   context_uris_json, telemetry_json, status, attempt_count, dead_letter_reason
             FROM envelopes
             """
         )
@@ -136,17 +178,24 @@ def _load_bus_traces(
             tid = str(row["trace_id"] or "").strip()
             if not tid:
                 continue
+            from_actor = str(row["from_actor"] or "")
             bounced = (
                 str(row["status"] or "") == "dead_letter"
                 or int(row["attempt_count"] or 0) > 1
                 or bool(str(row["dead_letter_reason"] or "").strip())
                 or _is_verifier_bounce(
-                    str(row["from_actor"] or ""),
+                    from_actor,
                     str(row["kind"] or ""),
                     str(row["payload_summary"] or ""),
                 )
             )
             trace_bounced[tid] = trace_bounced.get(tid, False) or bounced
+            regime = _parse_regime(str(row["telemetry_json"] or "{}"))
+            if regime is not None:
+                trace_regimes.setdefault(tid, set()).add(regime)
+                actor_agent = _actor_agent_id(from_actor)
+                if actor_agent:
+                    bus_actor_regimes.setdefault((tid, actor_agent), set()).add(regime)
             try:
                 ctx_list = json.loads(str(row["context_uris_json"] or "[]"))
             except json.JSONDecodeError:
@@ -160,7 +209,113 @@ def _load_bus_traces(
         warnings.append(f"bus.sqlite query error: {exc}")
     finally:
         conn.close()
-    return (trace_bounced, warnings)
+    return (trace_bounced, trace_regimes, bus_actor_regimes, warnings)
+
+
+def _is_elevated(rate: float, baseline: float, bounce_ratio: float) -> bool:
+    return rate > baseline and (
+        baseline == 0.0 or rate >= baseline * bounce_ratio or (rate - baseline) >= 0.25
+    )
+
+
+def _compute_regime_bounces(
+    *,
+    trace_bounced: dict[str, bool],
+    trace_to_uris: dict[str, set[str]],
+    trace_agent_uris: dict[str, dict[str, set[str]]],
+    trace_regimes: dict[str, set[tuple[str, str]]],
+    bus_actor_regimes: dict[tuple[str, str], set[tuple[str, str]]],
+    audit_actor_regimes: dict[tuple[str, str], set[tuple[str, str]]],
+    bounce_ratio: float,
+    min_trace_samples: int,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    regime_totals: dict[tuple[str, str], int] = {}
+    regime_bounced: dict[tuple[str, str], int] = {}
+    for tid, is_bounced in trace_bounced.items():
+        regimes = set(trace_regimes.get(tid, ()))
+        if not regimes:
+            for (a_tid, _), a_regs in audit_actor_regimes.items():
+                if a_tid == tid:
+                    regimes.update(a_regs)
+        for regime in regimes:
+            regime_totals[regime] = regime_totals.get(regime, 0) + 1
+            if is_bounced:
+                regime_bounced[regime] = regime_bounced.get(regime, 0) + 1
+
+    uri_regime_totals: dict[tuple[str, tuple[str, str]], int] = {}
+    uri_regime_bounced: dict[tuple[str, tuple[str, str]], int] = {}
+    for tid, is_bounced in trace_bounced.items():
+        seen_pairs: set[tuple[str, tuple[str, str]]] = set()
+        covered_uris: set[str] = set()
+        fallback_regs = set(trace_regimes.get(tid, ()))
+        for agent_id, uris in trace_agent_uris.get(tid, {}).items():
+            actor_regs = (
+                bus_actor_regimes.get((tid, agent_id))
+                or audit_actor_regimes.get((tid, agent_id))
+                or fallback_regs
+            )
+            if not actor_regs:
+                continue
+            covered_uris.update(uris)
+            for uri in uris:
+                for regime in actor_regs:
+                    seen_pairs.add((uri, regime))
+        for uri in trace_to_uris.get(tid, set()) - covered_uris:
+            for regime in fallback_regs:
+                seen_pairs.add((uri, regime))
+        for pair in seen_pairs:
+            uri_regime_totals[pair] = uri_regime_totals.get(pair, 0) + 1
+            if is_bounced:
+                uri_regime_bounced[pair] = uri_regime_bounced.get(pair, 0) + 1
+
+    regime_baselines = [
+        {
+            "driver": driver,
+            "model": model,
+            "trace_count": regime_totals[(driver, model)],
+            "bounced_trace_count": regime_bounced.get((driver, model), 0),
+            "baseline_bounce_rate": round(regime_bounced.get((driver, model), 0) / regime_totals[(driver, model)], 4),
+        }
+        for driver, model in sorted(regime_totals)
+    ]
+
+    candidates: list[dict[str, Any]] = []
+    for uri, regime in sorted(uri_regime_totals):
+        u_total = uri_regime_totals[(uri, regime)]
+        u_bounced = uri_regime_bounced.get((uri, regime), 0)
+        if u_total < min_trace_samples or u_bounced < 2:
+            continue
+        r_total = regime_totals.get(regime, 0)
+        r_base = (regime_bounced.get(regime, 0) / r_total) if r_total > 0 else 0.0
+        u_rate = u_bounced / u_total
+        if not _is_elevated(u_rate, r_base, bounce_ratio):
+            continue
+        other_regimes = [
+            {
+                "driver": o_reg[0],
+                "model": o_reg[1],
+                "trace_count": o_total,
+                "bounced_trace_count": uri_regime_bounced.get((o_uri, o_reg), 0),
+                "bounce_rate": round(uri_regime_bounced.get((o_uri, o_reg), 0) / o_total, 4),
+            }
+            for (o_uri, o_reg), o_total in sorted(uri_regime_totals.items())
+            if o_uri == uri and o_reg != regime and o_total >= min_trace_samples
+        ]
+        candidates.append(
+            {
+                "uri": uri,
+                "driver": regime[0],
+                "model": regime[1],
+                "trace_count": u_total,
+                "bounced_trace_count": u_bounced,
+                "bounce_rate": round(u_rate, 4),
+                "regime_baseline_bounce_rate": round(r_base, 4),
+                "other_regimes": other_regimes,
+                "recommendation": "audit_for_regime_specific_regression",
+            }
+        )
+    candidates.sort(key=lambda item: (-item["bounce_rate"], -item["bounced_trace_count"], item["uri"], item["model"]))
+    return (regime_baselines, candidates)
 
 
 def compute_memory_health(
@@ -186,8 +341,8 @@ def compute_memory_health(
         read_scopes=read_scopes,
         limit=limit,
     )
-    trace_to_uris, audit_injects, w_audit = _load_audit_events(audit_file)
-    trace_bounced, w_bus = _load_bus_traces(bus_db, trace_to_uris)
+    trace_to_uris, trace_agent_uris, audit_actor_regimes, audit_injects, w_audit = _load_audit_events(audit_file)
+    trace_bounced, trace_regimes, bus_actor_regimes, w_bus = _load_bus_traces(bus_db, trace_to_uris)
     warnings = [*w_stats, *w_audit, *w_bus]
 
     all_uris = set(stats_by_uri) | set(audit_injects)
@@ -232,15 +387,7 @@ def compute_memory_health(
         if u_total < min_trace_samples or u_bounced < 2:
             continue
         u_rate = u_bounced / u_total
-        elevated = (
-            u_rate > baseline_rate
-            and (
-                baseline_rate == 0.0
-                or u_rate >= baseline_rate * bounce_ratio
-                or (u_rate - baseline_rate) >= 0.25
-            )
-        )
-        if elevated:
+        if _is_elevated(u_rate, baseline_rate, bounce_ratio):
             bounce_correlated.append(
                 {
                     "uri": uri,
@@ -253,6 +400,17 @@ def compute_memory_health(
             )
     bounce_correlated.sort(key=lambda item: (-item["bounce_rate"], -item["bounced_trace_count"], item["uri"]))
 
+    regime_baselines, regime_bounces = _compute_regime_bounces(
+        trace_bounced=trace_bounced,
+        trace_to_uris=trace_to_uris,
+        trace_agent_uris=trace_agent_uris,
+        trace_regimes=trace_regimes,
+        bus_actor_regimes=bus_actor_regimes,
+        audit_actor_regimes=audit_actor_regimes,
+        bounce_ratio=bounce_ratio,
+        min_trace_samples=min_trace_samples,
+    )
+
     return {
         "total_uris_seen": len(all_uris),
         "total_traces": total_traces,
@@ -261,6 +419,8 @@ def compute_memory_health(
         "min_injects": min_injects,
         "dead_weight_candidates": dead_weight,
         "bounce_correlated_candidates": bounce_correlated,
+        "regime_baselines": regime_baselines,
+        "regime_bounce_candidates": regime_bounces,
         "warnings": warnings,
     }
 
@@ -301,12 +461,26 @@ def main(argv: list[str] | None = None) -> int:
             f"uris={report['total_uris_seen']} traces={report['total_traces']} "
             f"bounced={report['bounced_traces']} baseline={report['baseline_bounce_rate']:.2%} "
             f"dead_weight={len(report['dead_weight_candidates'])} "
-            f"bounce_correlated={len(report['bounce_correlated_candidates'])}"
+            f"bounce_correlated={len(report['bounce_correlated_candidates'])} "
+            f"regime_bounce={len(report['regime_bounce_candidates'])}"
         )
         for item in report["dead_weight_candidates"]:
             print(f"  DEAD_WEIGHT {item['uri']} injects={item['inject_count']} fetches={item['fetch_count']} cites={item['cite_count']}")
         for item in report["bounce_correlated_candidates"]:
             print(f"  BOUNCE_CORR {item['uri']} rate={item['bounce_rate']:.2%} ({item['bounced_trace_count']}/{item['trace_count']})")
+        for item in report["regime_bounce_candidates"]:
+            contrast = ""
+            if item["other_regimes"]:
+                parts = [
+                    f"{o['driver']}/{o['model']}={o['bounce_rate']:.0%}({o['bounced_trace_count']}/{o['trace_count']})"
+                    for o in item["other_regimes"]
+                ]
+                contrast = " vs " + ", ".join(parts)
+            print(
+                f"  BOUNCE_REGIME {item['uri']} [{item['driver']}/{item['model']}] "
+                f"rate={item['bounce_rate']:.2%} ({item['bounced_trace_count']}/{item['trace_count']}) "
+                f"regime_base={item['regime_baseline_bounce_rate']:.2%}{contrast}"
+            )
     return 0
 
 

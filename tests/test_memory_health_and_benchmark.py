@@ -116,6 +116,221 @@ class MemoryHealthAndBenchmarkTests(unittest.TestCase):
             self.assertEqual(bounce_uris, ["memory://notes/stale-bounce"])
             self.assertEqual(rep["total_traces"], 10)
             self.assertEqual(rep["bounced_traces"], 3)
+            self.assertEqual(rep["regime_baselines"], [])
+            self.assertEqual(rep["regime_bounce_candidates"], [])
+
+    def _run_health(
+        self,
+        bus_db: Path,
+        audit: Path,
+        vault: Path,
+        index: Path,
+        usage: Path,
+        *,
+        as_json: bool = True,
+    ) -> subprocess.CompletedProcess[str]:
+        cmd = [
+            sys.executable, str(HEALTH),
+            "--bus-db", str(bus_db), "--audit-file", str(audit),
+            "--memory-bin", str(MEMORY), "--vault", str(vault), "--index", str(index), "--usage-log", str(usage),
+            "--min-injects", "10",
+        ]
+        if as_json:
+            cmd.append("--json")
+        return subprocess.run(cmd, capture_output=True, text=True, check=True)
+
+    def _seed_trace(
+        self,
+        bus_db: Path,
+        audit_rows: list[str],
+        *,
+        agent_id: str,
+        driver: str,
+        model: str,
+        injected: list[str],
+        bounced: bool,
+        label: str,
+    ) -> None:
+        pub = _bus(
+            bus_db, "publish", "--from", "human:operator", "--to", f"role:mesh.{agent_id}",
+            "--kind", "task", "--summary", label,
+        )
+        root = pub["envelope"]
+        emitted = _bus(
+            bus_db, "publish", "--from", f"cell:workstation/{agent_id}", "--to", "role:mesh.dev.verifier",
+            "--kind", "task", "--parent", root["id"], "--driver", driver, "--model", model,
+            "--summary", f"done-{label}",
+        )["envelope"]
+        if bounced:
+            _bus(
+                bus_db, "publish", "--from", "cell:workstation/dev-verifier", "--to", f"role:mesh.{agent_id}",
+                "--kind", "task", "--parent", emitted["id"], "--driver", "bus",
+                "--summary", json.dumps({"verdict": "FAILED", "problems": ["check_failed"]}),
+            )
+        audit_rows.append(json.dumps({
+            "timestamp": "2026-12-23T08:00:00Z",
+            "agent_id": agent_id,
+            "action": "claim",
+            "outcome": "OK",
+            "trace_id": root["trace_id"],
+            "detail": f"env={root['id']} trace={root['trace_id']}",
+            "injected_memory_uris": injected,
+        }))
+
+    def test_a2_regime_bounce_catches_simpsons_paradox_missed_by_global(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            vault, index, usage = base / "vault", base / "index.sqlite", base / "usage.jsonl"
+            audit, bus_db = base / "audit.jsonl", base / "bus.sqlite"
+            _mem(
+                vault, index, usage, "put",
+                "--uri", "memory://notes/regime-rule", "--kind", "note",
+                "--title", "regime-rule", "--author", "cell:workstation/memory-curator", "--body", "body regime-rule",
+            )
+            _mem(vault, index, usage, "reindex")
+
+            audit_rows: list[str] = []
+            # Model A (10 traces, 20% baseline): regime-rule 0/6 bounced, no-note 2/4 bounced
+            for i in range(6):
+                self._seed_trace(
+                    bus_db, audit_rows, agent_id="dev-executor", driver="agy", model="model-a",
+                    injected=["memory://notes/regime-rule"], bounced=False, label=f"a-rule-{i}",
+                )
+            for i in range(4):
+                self._seed_trace(
+                    bus_db, audit_rows, agent_id="dev-executor", driver="agy", model="model-a",
+                    injected=[], bounced=(i < 2), label=f"a-base-{i}",
+                )
+            # Model B (10 traces, 30% baseline): regime-rule 3/4 (75%) bounced, no-note 0/6 bounced
+            for i in range(4):
+                self._seed_trace(
+                    bus_db, audit_rows, agent_id="dev-executor", driver="agy", model="model-b",
+                    injected=["memory://notes/regime-rule"], bounced=(i < 3), label=f"b-rule-{i}",
+                )
+            for i in range(6):
+                self._seed_trace(
+                    bus_db, audit_rows, agent_id="dev-executor", driver="agy", model="model-b",
+                    injected=[], bounced=False, label=f"b-base-{i}",
+                )
+            audit.write_text("\n".join(audit_rows) + "\n", encoding="utf-8")
+
+            rep = json.loads(self._run_health(bus_db, audit, vault, index, usage, as_json=True).stdout)
+            # Global averaging misses regime-rule (3/10 = 30% vs 5/20 = 25% baseline)
+            self.assertEqual(rep["bounce_correlated_candidates"], [])
+            # Regime segmentation catches model-b regression and contrasts model-a
+            self.assertEqual(len(rep["regime_bounce_candidates"]), 1, rep["regime_bounce_candidates"])
+            cand = rep["regime_bounce_candidates"][0]
+            self.assertEqual((cand["uri"], cand["driver"], cand["model"]), ("memory://notes/regime-rule", "agy", "model-b"))
+            self.assertAlmostEqual(cand["bounce_rate"], 0.75)
+            self.assertAlmostEqual(cand["regime_baseline_bounce_rate"], 0.3)
+            self.assertEqual(len(cand["other_regimes"]), 1)
+            self.assertEqual(cand["other_regimes"][0]["model"], "model-a")
+            self.assertAlmostEqual(cand["other_regimes"][0]["bounce_rate"], 0.0)
+
+            text_out = self._run_health(bus_db, audit, vault, index, usage, as_json=False).stdout
+            self.assertIn("BOUNCE_REGIME memory://notes/regime-rule [agy/model-b]", text_out)
+            self.assertIn("agy/model-a=0%(0/6)", text_out)
+
+    def test_a2_regime_bounce_suppresses_confounded_hard_model_false_positive(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            vault, index, usage = base / "vault", base / "index.sqlite", base / "usage.jsonl"
+            audit, bus_db = base / "audit.jsonl", base / "bus.sqlite"
+            _mem(
+                vault, index, usage, "put",
+                "--uri", "memory://notes/common-note", "--kind", "note",
+                "--title", "common-note", "--author", "cell:workstation/memory-curator", "--body", "body common-note",
+            )
+            _mem(vault, index, usage, "reindex")
+
+            audit_rows: list[str] = []
+            # Model A: 6 clean traces without common-note (0% baseline)
+            for i in range(6):
+                self._seed_trace(
+                    bus_db, audit_rows, agent_id="dev-executor", driver="agy", model="model-a",
+                    injected=[], bounced=False, label=f"a-{i}",
+                )
+            # Model B: 75% bounce rate regardless of note (3/4 with common-note, 3/4 without)
+            for i in range(4):
+                self._seed_trace(
+                    bus_db, audit_rows, agent_id="dev-executor", driver="agy", model="model-b",
+                    injected=["memory://notes/common-note"], bounced=(i < 3), label=f"b-common-{i}",
+                )
+            for i in range(4):
+                self._seed_trace(
+                    bus_db, audit_rows, agent_id="dev-executor", driver="agy", model="model-b",
+                    injected=[], bounced=(i < 3), label=f"b-other-{i}",
+                )
+            audit.write_text("\n".join(audit_rows) + "\n", encoding="utf-8")
+
+            rep = json.loads(self._run_health(bus_db, audit, vault, index, usage, as_json=True).stdout)
+            # Global baseline (6/14 = 42.9%) falsely blames common-note (3/4 = 75%)
+            self.assertEqual([b["uri"] for b in rep["bounce_correlated_candidates"]], ["memory://notes/common-note"])
+            # Regime baseline on model-b is 75%, so A2 does NOT falsely flag common-note
+            self.assertEqual(rep["regime_bounce_candidates"], [])
+
+    def test_a2_multi_model_trace_attributes_uri_to_injecting_agent_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            vault, index, usage = base / "vault", base / "index.sqlite", base / "usage.jsonl"
+            audit, bus_db = base / "audit.jsonl", base / "bus.sqlite"
+            for slug in ("planner-only", "critic-only", "safe"):
+                _mem(
+                    vault, index, usage, "put",
+                    "--uri", f"memory://notes/{slug}", "--kind", "note",
+                    "--title", slug, "--author", "cell:workstation/memory-curator", "--body", f"body {slug}",
+                )
+            _mem(vault, index, usage, "reindex")
+
+            audit_rows: list[str] = []
+            # 10 multi-model traces (dev-planner on gemini, dev-critic on claude):
+            # traces 0..3 inject planner-only into planner and critic-only into critic (3/4 bounce);
+            # traces 4..9 inject safe into both (0/6 bounce).
+            for i in range(10):
+                bounced = i < 3
+                p_uri = "memory://notes/planner-only" if i < 4 else "memory://notes/safe"
+                c_uri = "memory://notes/critic-only" if i < 4 else "memory://notes/safe"
+                root = _bus(
+                    bus_db, "publish", "--from", "human:operator", "--to", "role:mesh.dev.planner",
+                    "--kind", "task", "--summary", f"plan-{i}",
+                )["envelope"]
+                p_env = _bus(
+                    bus_db, "publish", "--from", "cell:workstation/dev-planner", "--to", "role:mesh.dev.critic",
+                    "--kind", "task", "--parent", root["id"], "--driver", "prompt", "--model", "gemini-4-neon-high",
+                    "--summary", f"draft-{i}",
+                )["envelope"]
+                c_env = _bus(
+                    bus_db, "publish", "--from", "cell:workstation/dev-critic", "--to", "role:mesh.dev.verifier",
+                    "--kind", "task", "--parent", p_env["id"], "--driver", "prompt", "--model", "claude-opus-5-5-high",
+                    "--summary", f"review-{i}",
+                )["envelope"]
+                if bounced:
+                    _bus(
+                        bus_db, "publish", "--from", "cell:workstation/dev-verifier", "--to", "role:mesh.dev.planner",
+                        "--kind", "task", "--parent", c_env["id"], "--driver", "bus",
+                        "--summary", json.dumps({"verdict": "FAILED", "problems": ["spec_gap"]}),
+                    )
+                for aid, uri in (("dev-planner", p_uri), ("dev-critic", c_uri)):
+                    audit_rows.append(json.dumps({
+                        "timestamp": "2026-12-23T08:00:00Z",
+                        "agent_id": aid,
+                        "action": "claim",
+                        "outcome": "OK",
+                        "trace_id": root["trace_id"],
+                        "detail": f"trace={root['trace_id']}",
+                        "injected_memory_uris": [uri],
+                    }))
+            audit.write_text("\n".join(audit_rows) + "\n", encoding="utf-8")
+
+            rep = json.loads(self._run_health(bus_db, audit, vault, index, usage, as_json=True).stdout)
+            pairs = {(c["uri"], c["model"]) for c in rep["regime_bounce_candidates"]}
+            self.assertEqual(
+                pairs,
+                {
+                    ("memory://notes/planner-only", "gemini-4-neon-high"),
+                    ("memory://notes/critic-only", "claude-opus-5-5-high"),
+                },
+            )
 
     def _manifest_file(self, tmp_dir: Path) -> Path:
         manifest = {
